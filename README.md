@@ -241,6 +241,8 @@ Reflag::withFlagOverrides(['beta' => false], function () {
 Reflag::clearFlagOverrides();
 ```
 
+The `config/reflag.php` overrides win over the environment lists. `setFlagOverrides()` and `clearFlagOverrides()` replace both. `Reflag::fake()` ignores the environment lists, so tests see only the flags they pass.
+
 Overrides apply after evaluation, so overriding a flag doesn't change other flags that depend on it.
 
 ## Fallback

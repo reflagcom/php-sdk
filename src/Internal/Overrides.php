@@ -17,8 +17,11 @@ use Reflag\ReflagContext;
  */
 final class Overrides
 {
-    /** @var array<string, mixed> From REFLAG_FLAGS_ENABLED / REFLAG_FLAGS_DISABLED. */
-    private readonly array $environment;
+    /**
+     * @var array<string, mixed> From REFLAG_FLAGS_ENABLED / REFLAG_FLAGS_DISABLED. Part of the base
+     *      overrides, below the configured ones, so replacing the base clears them too.
+     */
+    private array $environment;
 
     private Closure $base;
 
@@ -35,6 +38,7 @@ final class Overrides
 
     public function set(array|Closure $overrides): void
     {
+        $this->environment = [];
         $this->base = self::factory($overrides);
     }
 

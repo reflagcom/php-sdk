@@ -232,6 +232,14 @@ final class ClientTest extends TestCase
             $this->assertTrue($client->getFlag('one'));
             $this->assertFalse($client->getFlag('two'), 'explicit overrides win over the environment');
             $this->assertFalse($client->getFlag('three'));
+
+            $client->setFlagOverrides(['four' => true]);
+            $this->assertFalse($client->getFlag('one'), 'replacing the overrides replaces the environment ones too');
+            $this->assertTrue($client->getFlag('four'));
+
+            $fake = new \Reflag\Laravel\Testing\ReflagFake(['two' => true]);
+            $this->assertFalse($fake->getFlag('one'), 'fakes ignore the environment');
+            $this->assertTrue($fake->getFlag('two'));
         } finally {
             unset($_ENV['REFLAG_FLAGS_ENABLED'], $_ENV['REFLAG_FLAGS_DISABLED']);
         }

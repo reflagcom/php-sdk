@@ -111,9 +111,10 @@ class ReflagClient
             $this->warnings,
         );
 
+        // Fakes ignore REFLAG_FLAGS_* so tests see only the flags they were given.
         $this->overrides = new Overrides(
             $options->flagOverrides,
-            Overrides::fromEnvironment(self::env('REFLAG_FLAGS_ENABLED'), self::env('REFLAG_FLAGS_DISABLED')),
+            $recorder === null ? Overrides::fromEnvironment(self::env('REFLAG_FLAGS_ENABLED'), self::env('REFLAG_FLAGS_DISABLED')) : [],
         );
     }
 
@@ -253,7 +254,8 @@ class ReflagClient
     }
 
     /**
-     * Replaces the client-wide overrides: a map of flag keys to values, or a closure receiving
+     * Replaces the client-wide overrides, including any from REFLAG_FLAGS_ENABLED and
+     * REFLAG_FLAGS_DISABLED: a map of flag keys to values, or a closure receiving
      * the ReflagContext and returning such a map. Overrides apply after evaluation, so they do
      * not change flags that depend on the overridden flag.
      *
