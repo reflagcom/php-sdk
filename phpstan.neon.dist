@@ -5,8 +5,3 @@ parameters:
     ignoreErrors:
         - identifier: missingType.iterableValue
         - identifier: class.notFound
-        # Stop callbacks are impure by design; PHPStan treats repeated closure calls as constant.
-        - identifier: booleanOr.leftAlwaysFalse
-          path: src/FlagUpdatesListener.php
-        - identifier: booleanNot.alwaysTrue
-          path: src/FlagUpdatesListener.php

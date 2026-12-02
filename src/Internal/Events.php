@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Reflag\Internal;
 
-use InvalidArgumentException;
 use Reflag\ReflagContext;
 
 /**
@@ -87,12 +86,7 @@ final class Events
             return [];
         }
 
-        $copied = Json::copy($attributes);
-        if ($copied !== [] && array_is_list($copied)) {
-            throw new InvalidArgumentException('Attributes must be a map of names to JSON values');
-        }
-
-        return ['attributes' => $copied];
+        return ['attributes' => Json::copyMap($attributes, 'Attributes must be a map of names to JSON values')];
     }
 
     private static function withActive(array $event, ?bool $active): array

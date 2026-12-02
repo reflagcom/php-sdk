@@ -16,6 +16,9 @@ use stdClass;
  */
 final class SnapshotJson
 {
+    /** Default folder for object-store and disk providers. */
+    public const DEFAULT_PREFIX = 'reflag/flags-fallback';
+
     /** `flags-fallback-v2-{hash prefix}.json`, validating that the namespace is a SHA-256 digest. */
     public static function fileName(string $namespace): string
     {

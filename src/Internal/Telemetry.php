@@ -14,7 +14,8 @@ use Throwable;
  * directly (per-request driver) or through the shared store's batch buffer (cache driver).
  *
  * Delivery is at-least-once for the cache driver and best-effort for the per-request driver;
- * neither replays a failed per-request POST.
+ * neither replays a failed per-request POST. Without a delivery function (offline), events are
+ * discarded.
  *
  * @internal
  */
@@ -27,7 +28,7 @@ final class Telemetry
 
     private const MAX_SLOTS_PER_DRAIN = 1000;
 
-    /** @var list<array{array, string|null}> */
+    /** @var list<array{array, string}> */
     private array $queue = [];
 
     /** @var array<string, float> In-process dedupe, by canonical hash. */
@@ -35,14 +36,17 @@ final class Telemetry
 
     private int $dropped = 0;
 
-    /** @var list<array> Events delivered to the recorder, when recording. */
-    public array $recorded = [];
+    private readonly bool $buffered;
 
+    /**
+     * @param (Closure(list<array>): void)|null $deliver Sends one batch; throws FetchError on failure.
+     * @param bool                              $buffered Whether to use the shared batch buffer.
+     */
     public function __construct(
-        private readonly ?Transport $transport,
+        private readonly ?Closure $deliver,
         private readonly SharedStore $store,
         private readonly string $prefix,
-        private readonly bool $buffered,
+        bool $buffered,
         private readonly int $batchSize,
         private readonly float $flushInterval,
         private readonly int $maxPendingEvents,
@@ -50,13 +54,14 @@ final class Telemetry
         private readonly float $dedupeWindow,
         private readonly ClockInterface $clock,
         private readonly Warnings $warnings,
-        private readonly ?Closure $recorder = null,
     ) {
+        $this->buffered = $buffered && $deliver !== null;
     }
 
-    public function isBuffered(): bool
+    /** Whether events are delivered at all (false when offline). */
+    public function isEnabled(): bool
     {
-        return $this->buffered;
+        return $this->deliver !== null;
     }
 
     public function droppedEvents(): int
@@ -64,26 +69,22 @@ final class Telemetry
         return $this->dropped;
     }
 
-    public function pendingCount(): int
+    /** Queues an event. Identical events within the dedupe window are sent once. */
+    public function enqueue(array $event): void
     {
-        return count($this->queue);
-    }
+        if ($this->deliver === null) {
+            return;
+        }
 
-    /** Queues an event. With $dedupe, identical events within the dedupe window are sent once. */
-    public function enqueue(array $event, bool $dedupe): void
-    {
-        $hash = null;
-        if ($dedupe) {
-            $hash = Json::canonicalHash($event);
-            $now = $this->now();
-            if (isset($this->seen[$hash]) && $now - $this->seen[$hash] < $this->dedupeWindow) {
-                return;
-            }
+        $hash = Json::canonicalHash($event);
+        $now = $this->now();
+        if (isset($this->seen[$hash]) && $now - $this->seen[$hash] < $this->dedupeWindow) {
+            return;
+        }
 
-            $this->seen[$hash] = $now;
-            if (count($this->seen) > $this->maxPendingEvents) {
-                $this->seen = array_slice($this->seen, (int) ($this->maxPendingEvents / 2), null, true);
-            }
+        $this->seen[$hash] = $now;
+        if (count($this->seen) > $this->maxPendingEvents) {
+            $this->seen = array_slice($this->seen, (int) ($this->maxPendingEvents / 2), null, true);
         }
 
         if (count($this->queue) >= $this->maxPendingEvents) {
@@ -98,9 +99,18 @@ final class Telemetry
 
     /**
      * Delivers the queued events. Runs cross-request dedupe through the shared store first, so
-     * the request path never pays for it.
+     * the request path never pays for it. Never throws.
      */
     public function flush(bool $drain = true): void
+    {
+        try {
+            $this->deliverQueue($drain);
+        } catch (Throwable $error) {
+            $this->warnings->warn('flush', 'Reflag telemetry flush failed: {error}', ['error' => $error::class]);
+        }
+    }
+
+    private function deliverQueue(bool $drain): void
     {
         if ($this->queue === []) {
             if ($this->buffered && $drain) {
@@ -114,7 +124,7 @@ final class Telemetry
         $this->queue = [];
         $events = [];
         foreach ($queue as [$event, $hash]) {
-            if ($hash !== null && $this->store->isShared()) {
+            if ($this->store->isShared()) {
                 try {
                     if (!$this->store->add($this->prefix . 'seen:' . $hash, 1, (int) ceil($this->dedupeWindow))) {
                         continue;
@@ -128,12 +138,6 @@ final class Telemetry
         }
 
         if ($events === []) {
-            return;
-        }
-
-        if ($this->recorder !== null) {
-            ($this->recorder)($events);
-
             return;
         }
 
@@ -151,25 +155,26 @@ final class Telemetry
 
     /**
      * Sends buffered batches from the shared store to Reflag. Returns the number of events sent.
-     * Only one process drains at a time; others return immediately.
+     * Only one process drains at a time; others return immediately. Never throws.
      */
     public function drain(): int
     {
-        if (!$this->buffered || $this->transport === null) {
-            return 0;
-        }
-
-        $release = $this->store->lock($this->prefix . 'events:drain', 120);
-        if ($release === null) {
+        if (!$this->buffered) {
             return 0;
         }
 
         $sent = 0;
+        $release = null;
         try {
+            $release = $this->store->lock($this->prefix . 'events:drain', 120);
+            if ($release === null) {
+                return 0;
+            }
+
             $cursor = (int) $this->store->get($this->prefix . 'events:cursor');
             $sequence = (int) $this->store->get($this->prefix . 'events:seq');
             $buffer = [];
-            $bufferedSlots = [];
+            $slots = [];
             $last = min($sequence, $cursor + self::MAX_SLOTS_PER_DRAIN);
             for ($slot = $cursor + 1; $slot <= $last; $slot++) {
                 $events = $this->store->get($this->prefix . 'events:slot:' . $slot);
@@ -183,23 +188,33 @@ final class Telemetry
                 }
 
                 array_push($buffer, ...$events);
-                $bufferedSlots[] = $slot;
+                $slots[] = $slot;
                 if (count($buffer) >= $this->batchSize) {
-                    $sent += $this->sendSlots($buffer, $bufferedSlots);
+                    if (!$this->sendSlots($buffer, $slots)) {
+                        return $sent; // Unsent slots stay in the buffer for the next drain.
+                    }
+
+                    $sent += count($buffer);
                     $buffer = [];
-                    $bufferedSlots = [];
+                    $slots = [];
                 }
             }
 
-            if ($bufferedSlots !== []) {
-                $sent += $this->sendSlots($buffer, $bufferedSlots);
+            if ($slots !== []) {
+                if (!$this->sendSlots($buffer, $slots)) {
+                    return $sent;
+                }
+
+                $sent += count($buffer);
             }
 
             $this->store->put($this->prefix . 'events:last-drain', $this->now());
-        } catch (DeliveryFailed) {
-            // Unsent slots stay in the buffer for the next drain.
+        } catch (Throwable $error) {
+            $this->warnings->warn('drain', 'Reflag telemetry drain failed: {error}', ['error' => $error::class]);
         } finally {
-            $release();
+            if ($release !== null) {
+                $release();
+            }
         }
 
         return $sent;
@@ -228,15 +243,9 @@ final class Telemetry
 
     private function maybeDrain(): void
     {
-        try {
-            $last = $this->store->get($this->prefix . 'events:last-drain');
-            if (is_numeric($last) && $this->now() - (float) $last < $this->flushInterval) {
-                return;
-            }
-
+        $last = $this->store->get($this->prefix . 'events:last-drain');
+        if (!is_numeric($last) || $this->now() - (float) $last >= $this->flushInterval) {
             $this->drain();
-        } catch (Throwable $error) {
-            $this->warnings->warn('drain', 'Reflag telemetry drain failed: {error}', ['error' => $error::class]);
         }
     }
 
@@ -244,10 +253,10 @@ final class Telemetry
      * @param list<array> $events
      * @param list<int>   $slots
      */
-    private function sendSlots(array $events, array $slots): int
+    private function sendSlots(array $events, array $slots): bool
     {
         if ($events !== [] && !$this->post($events)) {
-            throw new DeliveryFailed();
+            return false;
         }
 
         foreach ($slots as $slot) {
@@ -257,7 +266,7 @@ final class Telemetry
 
         $this->store->put($this->prefix . 'events:cursor', $slots[count($slots) - 1]);
 
-        return count($events);
+        return true;
     }
 
     private function gapExpired(int $slot): bool
@@ -283,12 +292,8 @@ final class Telemetry
     /** @param list<array> $events */
     private function post(array $events): bool
     {
-        if ($this->transport === null) {
-            return true;
-        }
-
         try {
-            $this->transport->postBulk($events);
+            ($this->deliver)($events);
 
             return true;
         } catch (FetchError $error) {
@@ -300,6 +305,6 @@ final class Telemetry
 
     private function now(): float
     {
-        return (float) $this->clock->now()->format('U.u');
+        return SystemClock::seconds($this->clock);
     }
 }

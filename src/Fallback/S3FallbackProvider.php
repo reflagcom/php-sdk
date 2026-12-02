@@ -13,7 +13,7 @@ use Throwable;
  */
 final class S3FallbackProvider implements FlagsFallbackProvider
 {
-    public const DEFAULT_KEY_PREFIX = 'reflag/flags-fallback';
+    public const DEFAULT_KEY_PREFIX = SnapshotJson::DEFAULT_PREFIX;
 
     /** @param \Aws\S3\S3Client|object $client */
     public function __construct(

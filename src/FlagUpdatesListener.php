@@ -8,10 +8,12 @@ use Closure;
 use GuzzleHttp\Client;
 use GuzzleHttp\Psr7\Request;
 use InvalidArgumentException;
+use JsonException;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Reflag\Internal\Collection;
 use Reflag\Internal\Json;
 use Throwable;
 
@@ -78,31 +80,25 @@ final class FlagUpdatesListener
      */
     public function run(?Closure $shouldStop = null, float $maxSeconds = 0, ?Closure $onEvent = null): void
     {
-        $shouldStop ??= $this->neverStop(...);
-        $started = microtime(true);
-        $expired = static fn (): bool => $maxSeconds > 0 && microtime(true) - $started >= $maxSeconds;
+        $deadline = $maxSeconds > 0 ? microtime(true) + $maxSeconds : INF;
+        $stop = static fn (): bool => microtime(true) >= $deadline || ($shouldStop !== null && $shouldStop());
 
-        while (!$shouldStop() && !$expired()) {
-            $this->connectAndRead(static fn (): bool => $shouldStop() || $expired(), $onEvent);
-            if ($shouldStop() || $expired()) {
+        while (!$stop()) {
+            $this->connectAndRead($stop, $onEvent);
+            if ($stop()) {
                 break;
             }
 
             $onEvent?->__invoke('disconnected', ['retryIn' => $this->reconnectDelay]);
-            $deadline = microtime(true) + $this->reconnectDelay;
+            $retryAt = microtime(true) + $this->reconnectDelay;
             $this->reconnectDelay = min($this->reconnectDelay * 2, $this->maxReconnectDelay);
-            while (microtime(true) < $deadline && !$shouldStop() && !$expired()) {
+            while (microtime(true) < $retryAt && !$stop()) {
                 $this->tick();
-                ($this->sleep)(min(1.0, max(0.0, $deadline - microtime(true))));
+                ($this->sleep)(min(1.0, max(0.0, $retryAt - microtime(true))));
             }
         }
 
         $this->client->drainTelemetry();
-    }
-
-    private function neverStop(): bool
-    {
-        return false;
     }
 
     /** Parses one SSE stream until it ends, stalls, or $stop returns true. Public for tests. */
@@ -229,61 +225,58 @@ final class FlagUpdatesListener
 
     private function dispatch(string $event, string $payload, ?Closure $onEvent): void
     {
-        $version = self::flagStateVersion($event, $payload);
-        if ($version === null) {
-            if ($event === 'message' && self::isMalformed($payload)) {
-                // Never log the payload itself.
-                $this->logger->warning('Failed to parse Reflag flag updates message');
-            }
+        if ($event !== 'message') {
+            return;
+        }
+
+        try {
+            $version = self::parseVersion($payload);
+        } catch (JsonException) {
+            // Never log the payload itself.
+            $this->logger->warning('Failed to parse Reflag flag updates message');
 
             return;
         }
 
-        $this->client->refreshFlags($version);
-        $onEvent?->__invoke('updated', ['flagStateVersion' => $version]);
-    }
-
-    private static function isMalformed(string $payload): bool
-    {
-        try {
-            $message = Json::decode($payload);
-            if (is_object($message) && ($message->name ?? null) === 'flags-updated' && is_string($message->data ?? null)) {
-                Json::decode($message->data);
-            }
-
-            return !is_object($message);
-        } catch (Throwable) {
-            return true;
+        if ($version !== null) {
+            $this->client->refreshFlags($version);
+            $onEvent?->__invoke('updated', ['flagStateVersion' => $version]);
         }
     }
 
     /** Extracts the version from a `flags-updated` message, or null for anything else. */
     public static function flagStateVersion(string $event, string $payload): ?int
     {
-        if ($event !== 'message') {
-            return null;
-        }
-
         try {
-            $message = Json::decode($payload);
-            if (!is_object($message) || ($message->name ?? null) !== 'flags-updated') {
-                return null;
-            }
-
-            $data = $message->data ?? null;
-            if (is_string($data)) {
-                $data = Json::decode($data);
-            }
-
-            $version = is_object($data) ? ($data->flagStateVersion ?? null) : null;
-            if (is_string($version) && preg_match('/^\d+$/', $version) === 1) {
-                $version = (int) $version;
-            }
-
-            return is_int($version) && $version >= 0 ? $version : null;
-        } catch (Throwable) {
+            return $event === 'message' ? self::parseVersion($payload) : null;
+        } catch (JsonException) {
             return null;
         }
+    }
+
+    /** @throws JsonException When the message is not a JSON object, or its data is not JSON. */
+    private static function parseVersion(string $payload): ?int
+    {
+        $message = Json::decode($payload);
+        if (!is_object($message)) {
+            throw new JsonException('Not a JSON object');
+        }
+
+        if (($message->name ?? null) !== 'flags-updated') {
+            return null;
+        }
+
+        $data = $message->data ?? null;
+        if (is_string($data)) {
+            $data = Json::decode($data);
+        }
+
+        $version = is_object($data) ? ($data->flagStateVersion ?? null) : null;
+        if (is_string($version) && preg_match('/^\d+$/', $version) === 1) {
+            $version = (int) $version;
+        }
+
+        return Collection::isVersion($version) ? $version : null;
     }
 
     /** Periodic work while connected or waiting: drain buffered telemetry. */
@@ -299,10 +292,6 @@ final class FlagUpdatesListener
         }
 
         $this->lastDrain = $now;
-        try {
-            $this->client->drainTelemetry();
-        } catch (Throwable $error) {
-            $this->logger->warning('Reflag telemetry drain failed: {error}', ['error' => $error::class]);
-        }
+        $this->client->drainTelemetry();
     }
 }

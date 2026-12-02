@@ -12,7 +12,7 @@ use Reflag\Contracts\FlagsFallbackProvider;
  */
 final class GcsFallbackProvider implements FlagsFallbackProvider
 {
-    public const DEFAULT_KEY_PREFIX = 'reflag/flags-fallback';
+    public const DEFAULT_KEY_PREFIX = SnapshotJson::DEFAULT_PREFIX;
 
     /** @param \Google\Cloud\Storage\StorageClient|object $client */
     public function __construct(

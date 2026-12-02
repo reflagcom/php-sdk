@@ -11,7 +11,7 @@ use Reflag\Fallback\SnapshotJson;
 /** Stores the fallback snapshot on a Laravel filesystem disk (local, S3, GCS, Azure, …). */
 final class DiskFallbackProvider implements FlagsFallbackProvider
 {
-    public function __construct(private readonly Filesystem $disk, private readonly string $prefix = 'reflag/flags-fallback')
+    public function __construct(private readonly Filesystem $disk, private readonly string $prefix = SnapshotJson::DEFAULT_PREFIX)
     {
     }
 

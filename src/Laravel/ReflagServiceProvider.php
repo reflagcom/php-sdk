@@ -8,12 +8,13 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\Looping;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
 use InvalidArgumentException;
 use Reflag\Contracts\ContextResolver;
 use Reflag\Contracts\FlagsFallbackProvider;
 use Reflag\Fallback\ReflagFallbackProviders;
+use Reflag\Fallback\SnapshotJson;
 use Reflag\Internal\Overrides;
 use Reflag\Laravel\Commands\FlushCommand;
 use Reflag\Laravel\Commands\ListenCommand;
@@ -32,9 +33,7 @@ final class ReflagServiceProvider extends ServiceProvider
             $config = $app['config']->get('reflag.context', []);
             $class = $config['resolver'] ?? AuthContextResolver::class;
 
-            return $class === AuthContextResolver::class || is_subclass_of($class, AuthContextResolver::class)
-                ? new $class($config['guard'] ?? null, $config['company'] ?? null)
-                : $app->make($class);
+            return $app->make($class, ['guard' => $config['guard'] ?? null, 'company' => $config['company'] ?? null]);
         });
 
         $this->app->singleton(ReflagClient::class, fn (Application $app): ReflagClient => new ReflagClient($this->options($app)));
@@ -48,34 +47,29 @@ final class ReflagServiceProvider extends ServiceProvider
             $this->commands([RefreshCommand::class, FlushCommand::class, ListenCommand::class]);
         }
 
-        // After the response has been sent (PHP-FPM, Octane) or the console command finished.
-        $this->app->terminating(function (): void {
-            if ($this->app->resolved(ReflagClient::class)) {
-                $this->app->make(ReflagClient::class)->terminate();
-            }
-        });
-
-        // Queue workers are long-running: flush after every job.
         $flush = function (): void {
             if ($this->app->resolved(ReflagClient::class)) {
                 $this->app->make(ReflagClient::class)->terminate();
             }
         };
+
+        // After the response has been sent (PHP-FPM, Octane) or the console command finished.
+        $this->app->terminating($flush);
+
+        // Queue workers are long-running: flush after every job.
         $events = $this->app['events'];
         $events->listen(JobProcessed::class, $flush);
         $events->listen(JobExceptionOccurred::class, $flush);
         $events->listen(Looping::class, $flush);
 
-        $this->registerBladeDirectives();
-    }
+        // Only when views are compiled, so API, queue and console requests skip loading Blade.
+        $this->callAfterResolving('blade.compiler', static function (BladeCompiler $blade): void {
+            // @flag('key') … @elseflag('other') … @else … @endflag, and @unlessflag('key').
+            $blade->if('flag', static fn (string $key, mixed $context = null): bool => app(ReflagClient::class)->getFlag($key, false, $context) === true);
 
-    private function registerBladeDirectives(): void
-    {
-        // @flag('key') … @elseflag('other') … @else … @endflag, and @unlessflag('key').
-        Blade::if('flag', static fn (string $key, mixed $context = null): bool => app(ReflagClient::class)->getFlag($key, false, $context) === true);
-
-        // <script>window.reflagBootstrap = @reflagBootstrap;</script>
-        Blade::directive('reflagBootstrap', static fn (string $expression): string => '<?php echo app(\\' . ReflagClient::class . '::class)->getFlagsForBootstrap(' . ($expression === '' ? '' : $expression) . ')->toHtmlSafeJson(); ?>');
+            // <script>window.reflagBootstrap = @reflagBootstrap;</script>
+            $blade->directive('reflagBootstrap', static fn (string $expression): string => '<?php echo app(\\' . ReflagClient::class . '::class)->getFlagsForBootstrap(' . $expression . ')->toHtmlSafeJson(); ?>');
+        });
     }
 
     private function options(Application $app): ReflagOptions
@@ -111,7 +105,7 @@ final class ReflagServiceProvider extends ServiceProvider
     private function fallback(Application $app, array $config): ?FlagsFallbackProvider
     {
         $driver = $config['driver'] ?? null;
-        $prefix = $config['prefix'] ?? 'reflag/flags-fallback';
+        $prefix = $config['prefix'] ?? SnapshotJson::DEFAULT_PREFIX;
 
         return match ($driver) {
             null, '', 'none' => null,

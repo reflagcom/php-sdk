@@ -100,6 +100,6 @@ final class InMemoryStore implements SharedStore
 
     private function now(): float
     {
-        return (float) $this->clock->now()->format('U.u');
+        return SystemClock::seconds($this->clock);
     }
 }

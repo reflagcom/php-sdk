@@ -24,15 +24,10 @@ final class Warnings
     {
     }
 
-    public function logger(): LoggerInterface
-    {
-        return $this->logger;
-    }
-
     /** @param array<string, mixed> $context */
     public function warn(string $identity, string $message, array $context = []): void
     {
-        $now = (float) $this->clock->now()->format('U.u');
+        $now = SystemClock::seconds($this->clock);
         if (isset($this->last[$identity]) && $now - $this->last[$identity] < self::WINDOW) {
             return;
         }

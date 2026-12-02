@@ -38,8 +38,6 @@ final class Definitions
 
     private float $metaCheckedAt = 0.0;
 
-    private ?Collection $collection = null;
-
     private ClientStatus $status = ClientStatus::New;
 
     private readonly Closure $sleep;
@@ -69,7 +67,7 @@ final class Definitions
 
     public function meta(): ?array
     {
-        return $this->metaLoaded ? $this->meta : null;
+        return $this->meta;
     }
 
     /** The current collection, loading it (and fetching into a cold store) on first use. */
@@ -109,40 +107,23 @@ final class Definitions
         return $collection;
     }
 
-    /** Whether the loaded snapshot is due for revalidation. */
-    public function isStale(): bool
-    {
-        $meta = $this->meta();
-
-        return $meta !== null && $this->now() - (float) $meta['fetchedAt'] >= $this->refreshInterval;
-    }
-
     /**
      * Revalidates a stale snapshot without blocking other processes. Intended to run after the
      * response has been sent. Failed attempts back off exponentially, up to one minute.
      */
     public function refreshIfStale(): void
     {
-        if ($this->transport === null || !$this->metaLoaded) {
+        // Check the copy this request already read first, so fresh snapshots cost no extra read.
+        if ($this->transport === null || $this->meta === null || !$this->isDue($this->meta)) {
             return;
         }
 
         $meta = $this->loadMeta(true);
-        if ($meta === null) {
+        if ($meta === null || !$this->isDue($meta)) {
             return;
         }
 
-        $now = $this->now();
-        if ($now - (float) $meta['fetchedAt'] < $this->refreshInterval) {
-            return;
-        }
-
-        $backoff = $meta['failures'] > 0 ? min(2 ** $meta['failures'], 60) : $this->minRefreshInterval;
-        if ($now - (float) $meta['attemptAt'] < $backoff) {
-            return;
-        }
-
-        $release = $this->store->lock($this->prefix . 'refresh', (int) ceil($this->fetchTimeout * 2 + 5));
+        $release = $this->store->lock($this->prefix . 'refresh', $this->lockSeconds());
         if ($release === null) {
             return;
         }
@@ -158,7 +139,7 @@ final class Definitions
      * Fetches definitions now, for scheduled refreshes, push notifications and explicit calls.
      * With a target version the request is unconditional and asks the server to wait for it.
      */
-    public function refresh(?int $waitForVersion = null, ?int $retries = null): bool
+    public function refresh(?int $waitForVersion = null): bool
     {
         if ($this->transport === null) {
             return false;
@@ -170,7 +151,7 @@ final class Definitions
 
         $release = $this->waitForLock();
         try {
-            return $this->fetch($waitForVersion, $retries ?? $this->fetchRetries);
+            return $this->fetch($waitForVersion, $this->fetchRetries);
         } finally {
             if ($release !== null) {
                 $release();
@@ -201,13 +182,26 @@ final class Definitions
         }
     }
 
+    /** Whether a snapshot is stale and not in failure backoff. */
+    private function isDue(array $meta): bool
+    {
+        $now = $this->now();
+        $backoff = $meta['failures'] > 0 ? min(2 ** $meta['failures'], 60) : $this->minRefreshInterval;
+
+        return $now - (float) $meta['fetchedAt'] >= $this->refreshInterval && $now - (float) $meta['attemptAt'] >= $backoff;
+    }
+
+    private function lockSeconds(): int
+    {
+        return (int) ceil($this->fetchTimeout * 2 + 5);
+    }
+
     /** Waits up to the cold-start budget for the refresh lock, polling the store meanwhile. */
     private function waitForLock(): ?Closure
     {
-        $lockSeconds = (int) ceil($this->fetchTimeout * 2 + 5);
         $deadline = $this->now() + $this->coldStartWait;
         while (true) {
-            $release = $this->store->lock($this->prefix . 'refresh', $lockSeconds);
+            $release = $this->store->lock($this->prefix . 'refresh', $this->lockSeconds());
             if ($release !== null || $this->now() >= $deadline) {
                 return $release;
             }
@@ -281,28 +275,23 @@ final class Definitions
             return true;
         }
 
-        $id = $this->publish($collection, $this->fallback === null ? $etag : null, $this->now());
-
         if ($this->fallback !== null) {
             try {
                 $this->fallback->save($this->namespace, self::snapshotEnvelope($collection, $this->clock));
-                // The validator becomes usable only once the durable copy is saved, so a failed
-                // save is retried by the next (unconditional) refresh.
-                $meta = $this->loadMeta(true);
-                if ($meta !== null && $meta['id'] === $id) {
-                    $meta['etag'] = $etag;
-                    $this->writeMeta($meta);
-                }
             } catch (Throwable $error) {
                 $this->warnings->warn('fallback:save', 'Failed to save Reflag fallback snapshot: {error}', ['error' => $error::class]);
+                // Without the validator the next refresh is unconditional, which retries the save.
+                $etag = null;
             }
         }
+
+        $this->publish($collection, $etag, $this->now());
 
         return true;
     }
 
     /** Publishes a collection as the shared snapshot and removes the one it replaces. */
-    private function publish(Collection $collection, ?string $etag, float $fetchedAt): string
+    private function publish(Collection $collection, ?string $etag, float $fetchedAt, int $failures = 0): void
     {
         $id = bin2hex(random_bytes(8));
         $this->store->put($this->prefix . 'snapshot:' . $id, [
@@ -318,7 +307,7 @@ final class Definitions
             'etag' => $etag,
             'fetchedAt' => $fetchedAt,
             'source' => $collection->source,
-            'failures' => 0,
+            'failures' => $failures,
             'attemptAt' => $this->now(),
         ]);
         if ($previous !== null && $previous['id'] !== null && $previous['id'] !== $id) {
@@ -326,9 +315,6 @@ final class Definitions
         }
 
         self::$memo[$this->prefix] = [$id, $collection];
-        $this->collection = $collection;
-
-        return $id;
     }
 
     private function revalidated(string $etag): void
@@ -371,10 +357,8 @@ final class Definitions
             }
 
             $collection = self::fromEnvelope($snapshot);
-            $this->publish($collection, null, 0.0);
-            $meta = $this->loadMeta(true);
-            $meta['failures'] = 1;
-            $this->writeMeta($meta);
+            // The live fetch already failed; keep that failure for backoff.
+            $this->publish($collection, null, 0.0, failures: 1);
             $this->warnings->warn('fallback:used', 'Reflag is unreachable; using fallback flag definitions');
         } catch (Throwable $error) {
             $this->warnings->warn('fallback:load', 'Failed to load Reflag fallback snapshot: {error}', ['error' => $error::class]);
@@ -420,12 +404,9 @@ final class Definitions
 
     private function collectionFor(array $meta): ?Collection
     {
-        if ($this->collection !== null && (self::$memo[$this->prefix][0] ?? null) === $meta['id']) {
-            return $this->collection;
-        }
-
-        if (($memo = self::$memo[$this->prefix] ?? null) !== null && $memo[0] === $meta['id']) {
-            return $this->collection = $memo[1];
+        $memo = self::$memo[$this->prefix] ?? null;
+        if ($memo !== null && $memo[0] === $meta['id']) {
+            return $memo[1];
         }
 
         $data = $this->store->get($this->prefix . 'snapshot:' . $meta['id']);
@@ -441,7 +422,7 @@ final class Definitions
 
         self::$memo[$this->prefix] = [$meta['id'], $collection];
 
-        return $this->collection = $collection;
+        return $collection;
     }
 
     /**
@@ -482,7 +463,7 @@ final class Definitions
 
     private function now(): float
     {
-        return (float) $this->clock->now()->format('U.u');
+        return SystemClock::seconds($this->clock);
     }
 
     /** @internal For tests: forget prepared collections memoized in this process. */

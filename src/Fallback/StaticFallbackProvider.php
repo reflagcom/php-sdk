@@ -20,10 +20,7 @@ final class StaticFallbackProvider implements FlagsFallbackProvider
     /** @param array<string, mixed> $flags */
     public function __construct(array $flags)
     {
-        $copied = Json::copy($flags);
-        if ($copied !== [] && array_is_list($copied)) {
-            throw new InvalidArgumentException('Static fallback flags must map flag keys to values');
-        }
+        $copied = Json::copyMap($flags, 'Static fallback flags must map flag keys to values');
 
         foreach (array_keys($copied) as $key) {
             if ((string) $key === '') {

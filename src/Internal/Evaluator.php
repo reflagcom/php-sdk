@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Reflag\Internal;
 
 use DateTimeImmutable;
-use DateTimeZone;
 use InvalidArgumentException;
 
 /**
@@ -70,12 +69,6 @@ final class Evaluator
         return isset($this->flags[$key]);
     }
 
-    /** @return list<string> */
-    public function flagKeys(): array
-    {
-        return array_map('strval', array_keys($this->flags));
-    }
-
     public function isSecret(string $key): bool
     {
         return ($this->flags[$key]['secret'] ?? true) !== false;
@@ -86,9 +79,9 @@ final class Evaluator
      *
      * @return array<string, array>
      */
-    public function evaluateAll(array $context, ?DateTimeImmutable $now = null): array
+    public function evaluateAll(array $context, DateTimeImmutable $now): array
     {
-        $state = new EvaluationState(Compat::flattenContext($context), $now ?? self::now());
+        $state = new EvaluationState(Compat::flattenContext($context), $now);
         $results = [];
         foreach ($this->flags as $key => $_) {
             $results[(string) $key] = $this->flag((string) $key, $state);
@@ -98,18 +91,13 @@ final class Evaluator
     }
 
     /** Evaluates one flag and its dependencies, but not unrelated flags. */
-    public function evaluateFlag(array $context, string $key, ?DateTimeImmutable $now = null): array
+    public function evaluateFlag(array $context, string $key, DateTimeImmutable $now): array
     {
         if (!isset($this->flags[$key])) {
             throw new InvalidArgumentException('Unknown flag');
         }
 
-        return $this->flag($key, new EvaluationState(Compat::flattenContext($context), $now ?? self::now()));
-    }
-
-    private static function now(): DateTimeImmutable
-    {
-        return new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        return $this->flag($key, new EvaluationState(Compat::flattenContext($context), $now));
     }
 
     private function flag(string $key, EvaluationState $state): array

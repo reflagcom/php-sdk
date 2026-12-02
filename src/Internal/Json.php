@@ -22,12 +22,27 @@ final class Json
 
     private const MAX_DEPTH = 64;
 
-    private const ENCODE_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
+    public const ENCODE_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
     /** Decodes wire JSON, keeping objects as stdClass. */
     public static function decode(string $json): mixed
     {
         return json_decode($json, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+    }
+
+    /**
+     * Copies a map of JSON values (see {@see copy()}), rejecting lists.
+     *
+     * @throws InvalidArgumentException With $error, when the value is a non-empty list.
+     */
+    public static function copyMap(mixed $value, string $error): array
+    {
+        $copied = self::copy($value);
+        if (!is_array($copied) || ($copied !== [] && array_is_list($copied))) {
+            throw new InvalidArgumentException($error);
+        }
+
+        return $copied;
     }
 
     public static function encode(mixed $value): string
@@ -227,7 +242,6 @@ final class Json
             $value === true => 'true',
             $value === false => 'false',
             is_int($value), is_float($value) => self::numberString($value),
-            $value instanceof \Stringable => (string) $value,
             default => (string) $value,
         };
     }

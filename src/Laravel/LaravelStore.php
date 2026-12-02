@@ -62,10 +62,14 @@ final class LaravelStore implements SharedStore
 
     public function increment(string $key): int
     {
-        // Some stores (database, memcached) do not create missing counters.
-        $this->cache->add($key, 0);
+        $value = $this->cache->increment($key);
+        if ($value === false) {
+            // Some stores (database, memcached, DynamoDB) do not create missing counters.
+            $this->cache->add($key, 0);
+            $value = $this->cache->increment($key);
+        }
 
-        return (int) $this->cache->increment($key);
+        return (int) $value;
     }
 
     public function delete(string $key): void

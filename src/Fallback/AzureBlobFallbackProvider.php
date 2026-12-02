@@ -18,7 +18,7 @@ use RuntimeException;
  */
 final class AzureBlobFallbackProvider implements FlagsFallbackProvider
 {
-    public const DEFAULT_BLOB_PREFIX = 'reflag/flags-fallback';
+    public const DEFAULT_BLOB_PREFIX = SnapshotJson::DEFAULT_PREFIX;
 
     private readonly string $containerUrl;
 

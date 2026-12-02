@@ -56,12 +56,8 @@ final class Overrides
     {
         $values = $this->environment;
         foreach ([$this->base, ...array_values($this->scopes)] as $factory) {
-            $result = $factory($context);
-            if (!is_array($result) || ($result !== [] && array_is_list($result))) {
-                throw new InvalidArgumentException('Flag override callbacks must return a map of flag keys to values');
-            }
-
-            foreach (Json::copy($result) as $key => $value) {
+            $result = Json::copyMap($factory($context), 'Flag override callbacks must return a map of flag keys to values');
+            foreach ($result as $key => $value) {
                 if ((string) $key === '') {
                     throw new InvalidArgumentException('Flag override keys must be non-empty');
                 }
@@ -95,10 +91,7 @@ final class Overrides
             return $overrides;
         }
 
-        $copied = Json::copy($overrides);
-        if ($copied !== [] && array_is_list($copied)) {
-            throw new InvalidArgumentException('Flag overrides must map flag keys to values');
-        }
+        $copied = Json::copyMap($overrides, 'Flag overrides must map flag keys to values');
 
         return static fn (): array => $copied;
     }

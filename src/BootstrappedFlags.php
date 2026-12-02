@@ -36,7 +36,7 @@ final class BootstrappedFlags implements JsonSerializable
 
     public function toJson(int $flags = 0): string
     {
-        return json_encode($this, $flags | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
+        return json_encode($this, $flags | Json::ENCODE_FLAGS);
     }
 
     /** JSON safe to place inside an HTML `<script>` element or attribute. */

@@ -10,7 +10,6 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\NullLogger;
 use Reflag\Contracts\ContextResolver;
 use Reflag\Contracts\ProvidesReflagContext;
-use Reflag\Contracts\SharedStore;
 use Reflag\Internal\Collection;
 use Reflag\Internal\Definitions;
 use Reflag\Internal\Events;
@@ -48,10 +47,6 @@ class ReflagClient
 
     private readonly Overrides $overrides;
 
-    private readonly bool $offline;
-
-    private readonly bool $recording;
-
     private bool $dirty = false;
 
     /**
@@ -61,7 +56,6 @@ class ReflagClient
     {
         $this->clock = $options->clock ?? new SystemClock();
         $this->warnings = new Warnings($options->logger ?? new NullLogger(), $this->clock);
-        $this->recording = $recorder !== null;
 
         $offline = $options->offline ?? self::envBool('REFLAG_OFFLINE');
         $secretKey = $options->secretKey ?? self::env('REFLAG_SECRET_KEY') ?? '';
@@ -70,7 +64,6 @@ class ReflagClient
         }
 
         $baseUrl = self::validateUrl($options->apiBaseUrl ?? self::env('REFLAG_API_BASE_URL') ?? ReflagOptions::DEFAULT_API_BASE_URL);
-        $this->offline = $offline;
         $this->options = $options->with(secretKey: $secretKey, apiBaseUrl: $baseUrl, offline: $offline);
 
         $namespace = Json::canonicalHash(['secret' => $secretKey, 'endpoint' => $baseUrl, 'protocol' => 2]);
@@ -93,16 +86,22 @@ class ReflagClient
             $this->warnings,
         );
 
-        $buffered = match ($options->telemetryDriver) {
-            TelemetryDriver::Request => false,
-            TelemetryDriver::Cache => self::bufferable($store, true, $this->warnings),
-            TelemetryDriver::Auto => self::bufferable($store, false, $this->warnings),
-        };
+        $canBuffer = $store->isShared() && $store->supportsAtomicOperations();
+        if ($options->telemetryDriver === TelemetryDriver::Cache && !$canBuffer) {
+            $this->warnings->warn('driver', 'The Reflag cache telemetry driver needs a shared store with atomic operations; sending per request instead');
+        }
+
         $this->telemetry = new Telemetry(
-            $transport,
+            match (true) {
+                $recorder !== null => static function (array $events) use ($recorder): void {
+                    $recorder($events);
+                },
+                $transport !== null => $transport->postBulk(...),
+                default => null,
+            },
             $store,
             $prefix,
-            $buffered && !$this->recording,
+            $recorder === null && $canBuffer && $options->telemetryDriver !== TelemetryDriver::Request,
             $options->batchSize,
             $options->flushInterval,
             $options->maxPendingEvents,
@@ -110,7 +109,6 @@ class ReflagClient
             $options->dedupeWindow,
             $this->clock,
             $this->warnings,
-            $recorder,
         );
 
         $this->overrides = new Overrides(
@@ -238,7 +236,7 @@ class ReflagClient
      */
     public function updateUser(string|int $userId, ?array $attributes = null, ?bool $active = null): void
     {
-        $this->queue(Events::user(ReflagContext::normalizeId($userId), $attributes, $active), true);
+        $this->queue(Events::user(ReflagContext::normalizeId($userId), $attributes, $active));
     }
 
     /** @param array<string, mixed>|null $attributes */
@@ -249,7 +247,7 @@ class ReflagClient
             $userId === null ? null : ReflagContext::normalizeId($userId),
             $attributes,
             $active,
-        ), true);
+        ));
     }
 
     /**
@@ -314,21 +312,13 @@ class ReflagClient
     /** Delivers queued telemetry: directly, or into the shared buffer with the cache driver. */
     public function flush(): void
     {
-        try {
-            $this->telemetry->flush();
-        } catch (Throwable $error) {
-            $this->warnings->warn('flush', 'Reflag telemetry flush failed: {error}', ['error' => $error::class]);
-        }
+        $this->telemetry->flush();
     }
 
     /** Sends batches buffered in the shared store (cache driver). Returns the number of events sent. */
     public function drainTelemetry(): int
     {
-        try {
-            $this->telemetry->flush(false);
-        } catch (Throwable $error) {
-            $this->warnings->warn('flush', 'Reflag telemetry flush failed: {error}', ['error' => $error::class]);
-        }
+        $this->telemetry->flush(drain: false);
 
         return $this->telemetry->drain();
     }
@@ -361,7 +351,7 @@ class ReflagClient
 
     public function isOffline(): bool
     {
-        return $this->offline;
+        return $this->options->offline === true;
     }
 
     public function options(): ReflagOptions
@@ -372,12 +362,6 @@ class ReflagClient
     public function droppedEvents(): int
     {
         return $this->telemetry->droppedEvents();
-    }
-
-    /** @internal */
-    public function warn(string $identity, string $message): void
-    {
-        $this->warnings->warn($identity, $message);
     }
 
     public function __destruct()
@@ -394,33 +378,30 @@ class ReflagClient
     /** Converts any accepted context form to a ReflagContext. */
     public function resolveContext(mixed $context): ReflagContext
     {
-        return match (true) {
-            $context === null => $this->options->contextResolver?->current() ?? new ReflagContext(),
-            $context instanceof ReflagContext => $context,
-            is_array($context), $context instanceof ProvidesReflagContext => ReflagContext::from($context),
-            is_object($context) && $this->options->contextResolver !== null => $this->options->contextResolver->resolve($context, 'user'),
-            default => throw new TypeError(sprintf(
-                'Reflag context must be an array, ReflagContext or ProvidesReflagContext, got %s. Configure a context resolver to pass other objects.',
-                get_debug_type($context),
-            )),
-        };
+        return $context === null
+            ? $this->options->contextResolver?->current() ?? new ReflagContext()
+            : $this->resolveSubject($context, 'user');
     }
 
     /** @return array<string, mixed>|null */
     private function resolveCompany(mixed $company): ?array
     {
-        if (is_array($company)) {
-            return $company;
-        }
+        return is_array($company) ? $company : $this->resolveSubject($company, 'company')->company;
+    }
 
-        $context = match (true) {
-            $company instanceof ReflagContext => $company,
-            $company instanceof ProvidesReflagContext => ReflagContext::from($company),
-            is_object($company) && $this->options->contextResolver !== null => $this->options->contextResolver->resolve($company, 'company'),
-            default => throw new TypeError('Reflag company must be an array or a model the context resolver supports'),
+    /** @param 'user'|'company' $role */
+    private function resolveSubject(mixed $subject, string $role): ReflagContext
+    {
+        return match (true) {
+            $subject instanceof ReflagContext => $subject,
+            is_array($subject), $subject instanceof ProvidesReflagContext => ReflagContext::from($subject),
+            is_object($subject) && $this->options->contextResolver !== null => $this->options->contextResolver->resolve($subject, $role),
+            default => throw new TypeError(sprintf(
+                'Reflag %s must be an array, ReflagContext or ProvidesReflagContext, got %s. Configure a context resolver to pass other objects.',
+                $role === 'user' ? 'context' : 'company',
+                get_debug_type($subject),
+            )),
         };
-
-        return $context->company;
     }
 
     /**
@@ -434,10 +415,11 @@ class ReflagClient
         $native = $context->toArray();
         $flags = [];
         if ($collection !== null) {
+            $now = $this->clock->now();
             if ($key === null) {
-                $flags = $collection->evaluator->evaluateAll($native);
+                $flags = $collection->evaluator->evaluateAll($native, $now);
             } elseif ($collection->evaluator->hasFlag($key)) {
-                $flags[$key] = $collection->evaluator->evaluateFlag($native, $key);
+                $flags[$key] = $collection->evaluator->evaluateFlag($native, $key, $now);
             }
 
             if ($collection->source === 'static') {
@@ -473,43 +455,34 @@ class ReflagClient
 
     private function syncContext(ReflagContext $context, bool $telemetry, ?bool $active): void
     {
-        if (!$telemetry || !$this->sendsTelemetry()) {
+        if (!$telemetry || !$this->telemetry->isEnabled()) {
             return;
         }
 
-        if ($context->company !== null && isset($context->company['id'])) {
+        if (isset($context->company['id'])) {
             $attributes = $context->company;
             unset($attributes['id']);
-            $this->queue(Events::company($context->company['id'], $context->userId(), $attributes, $active), true);
+            $this->queue(Events::company($context->company['id'], $context->userId(), $attributes, $active));
         }
 
-        if ($context->user !== null && isset($context->user['id'])) {
+        if (isset($context->user['id'])) {
             $attributes = $context->user;
             unset($attributes['id']);
-            $this->queue(Events::user($context->user['id'], $attributes, $active), true);
+            $this->queue(Events::user($context->user['id'], $attributes, $active));
         }
     }
 
     private function queueCheck(ReflagContext $context, array $result, ?int $version): void
     {
-        if ($this->sendsTelemetry()) {
-            $this->queue(Events::check($context, $result, $version), true);
+        if ($this->telemetry->isEnabled()) {
+            $this->queue(Events::check($context, $result, $version));
         }
     }
 
-    private function queue(array $event, bool $dedupe): void
+    private function queue(array $event): void
     {
-        if (!$this->sendsTelemetry()) {
-            return;
-        }
-
         $this->dirty = true;
-        $this->telemetry->enqueue($event, $dedupe);
-    }
-
-    private function sendsTelemetry(): bool
-    {
-        return !$this->offline || $this->recording;
+        $this->telemetry->enqueue($event);
     }
 
     private function warnDiagnostics(array $result): void
@@ -524,19 +497,6 @@ class ReflagClient
             'Reflag flag {flag} could not evaluate some targeting rules: {codes}',
             ['flag' => $result['flagKey'], 'codes' => $codes],
         );
-    }
-
-    private static function bufferable(SharedStore $store, bool $explicit, Warnings $warnings): bool
-    {
-        if ($store->isShared() && $store->supportsAtomicOperations()) {
-            return true;
-        }
-
-        if ($explicit) {
-            $warnings->warn('driver', 'The Reflag cache telemetry driver needs a shared store with atomic operations; sending per request instead');
-        }
-
-        return false;
     }
 
     private static function validateUrl(string $url): string
@@ -563,15 +523,8 @@ class ReflagClient
 
     private static function envBool(string $name): bool
     {
-        $value = self::env($name);
-        if ($value === null) {
-            return false;
-        }
+        $value = filter_var(self::env($name) ?? 'false', FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
 
-        return match (strtolower($value)) {
-            'true', '1', 'on', 'yes' => true,
-            'false', '0', 'off', 'no' => false,
-            default => throw new InvalidArgumentException("{$name} must be true or false"),
-        };
+        return $value ?? throw new InvalidArgumentException("{$name} must be true or false");
     }
 }

@@ -37,12 +37,7 @@ final class ReflagContext implements JsonSerializable
     {
         $this->user = self::entity($user, 'user');
         $this->company = self::entity($company, 'company');
-        $copied = Json::copy($other);
-        if (!is_array($copied) || ($copied !== [] && array_is_list($copied))) {
-            throw new InvalidArgumentException('Reflag context "other" must be a map of attributes');
-        }
-
-        $this->other = $copied;
+        $this->other = Json::copyMap($other, 'Reflag context "other" must be a map of attributes');
     }
 
     /**
@@ -168,10 +163,7 @@ final class ReflagContext implements JsonSerializable
 
         $id = $entity['id'] ?? null;
         unset($entity['id']);
-        $entity = Json::copy($entity + $attributes);
-        if ($entity !== [] && array_is_list($entity)) {
-            throw new InvalidArgumentException("Reflag {$kind} context must be a map of attributes");
-        }
+        $entity = Json::copyMap($entity + $attributes, "Reflag {$kind} context must be a map of attributes");
 
         $wellKnown = $kind === 'user' ? ['name', 'email', 'avatar'] : ['name', 'avatar'];
         foreach ($wellKnown as $field) {
