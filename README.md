@@ -266,6 +266,8 @@ REFLAG_FALLBACK_DISK=s3
 
 Every live update is saved to the fallback. Static values don't identify authored variants, so checks against them are reported as unresolved. In plain PHP, use `Reflag\Fallback\ReflagFallbackProviders::static()`, `::file()`, `::redis()`, `::s3()`, `::gcs()` or `::azureBlob()`, or implement `FlagsFallbackProvider`.
 
+The `file` and `redis` providers use `flagStateVersion` to prevent older snapshots from replacing newer ones. The Redis provider needs `EVAL`, `GET`, and `SET` permissions. Use a phpredis connection with serialization and compression disabled so the script can read the stored JSON. Custom clients must expose `get` and a Predis-compatible `eval`.
+
 ## Turning off telemetry
 
 Leave telemetry on for normal traffic. Turn it off when you evaluate flags on someone's behalf without recording that activity, for example in support impersonation or internal previews:

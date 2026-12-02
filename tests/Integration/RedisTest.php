@@ -80,7 +80,7 @@ final class RedisTest extends TestCase
         [$a, $b] = [hash('sha256', 'environment-a'), hash('sha256', 'environment-b')];
         $this->assertNull($provider->load($a));
 
-        $snapshot = ['flagStateVersion' => 3, 'flags' => [['key' => 'x', 'variants' => new \stdClass()]], 'segments' => []];
+        $snapshot = ['schemaVersion' => 2, 'flagStateVersion' => 3, 'flags' => [['key' => 'x', 'variants' => new \stdClass()]], 'segments' => []];
         $provider->save($a, $snapshot);
 
         $loaded = $provider->load($a);
@@ -88,6 +88,30 @@ final class RedisTest extends TestCase
         $this->assertInstanceOf(\stdClass::class, $loaded['flags'][0]->variants, 'empty objects survive');
         $this->assertNull($provider->load($b));
         $this->assertMatchesRegularExpression('/^reflag:flags-fallback:v2:[0-9a-f]{16}$/', $provider->key($a));
+    }
+
+    public function testRedisFallbackKeepsNewerSnapshotsWithLaravelAndStandaloneClients(): void
+    {
+        $connection = $this->app['redis']->connection();
+        $laravel = new RedisFallbackProvider($connection);
+        $standalone = new RedisFallbackProvider($connection->client());
+        $namespace = hash('sha256', 'redis-fallback-order');
+        $snapshot = ['schemaVersion' => 2, 'savedAt' => '2026-03-01T00:00:00Z', 'flags' => [], 'segments' => []];
+        $newer = [...$snapshot, 'flagStateVersion' => 10];
+        $later = [...$snapshot, 'savedAt' => '2026-03-02T00:00:00Z'];
+
+        $connection->set($laravel->key($namespace), '{corrupt');
+        $laravel->save($namespace, $newer);
+        $standalone->save($namespace, [...$later, 'flagStateVersion' => 9]);
+        $laravel->save($namespace, $later);
+        $this->assertSame($newer, $standalone->load($namespace));
+
+        $refreshed = [...$later, 'flagStateVersion' => 10];
+        $standalone->save($namespace, $refreshed);
+        $this->assertSame($refreshed, $laravel->load($namespace));
+        $next = [...$later, 'flagStateVersion' => 11];
+        $laravel->save($namespace, $next);
+        $this->assertSame($next, $standalone->load($namespace));
     }
 
     public function testRedisCacheIsAnAtomicSharedStore(): void

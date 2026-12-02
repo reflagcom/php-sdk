@@ -8,11 +8,7 @@ use InvalidArgumentException;
 use Reflag\Contracts\FlagsFallbackProvider;
 use RuntimeException;
 
-/**
- * Stores the snapshot as a private JSON file, replaced atomically. Atomic replacement prevents
- * partial files, not stale writes from other servers: use one writer per path, or a shared
- * provider (Redis, S3, GCS, Azure Blob) for fleets.
- */
+/** Stores snapshots in private, atomically replaced files with a per-namespace writer lock. */
 final class FileFallbackProvider implements FlagsFallbackProvider
 {
     public function __construct(private readonly string $directory)
@@ -24,7 +20,12 @@ final class FileFallbackProvider implements FlagsFallbackProvider
 
     public function load(string $namespace): ?array
     {
-        $path = $this->path($namespace);
+        return SnapshotJson::decode(self::read($this->path($namespace)));
+    }
+
+    private static function read(string $path): ?string
+    {
+        clearstatcache(true, $path);
         if (!is_file($path)) {
             return null;
         }
@@ -34,7 +35,7 @@ final class FileFallbackProvider implements FlagsFallbackProvider
             throw new RuntimeException('Could not read the Reflag fallback file');
         }
 
-        return SnapshotJson::decode($contents);
+        return $contents;
     }
 
     public function save(string $namespace, array $snapshot): void
@@ -55,13 +56,46 @@ final class FileFallbackProvider implements FlagsFallbackProvider
                 throw new RuntimeException('Could not write the Reflag fallback file');
             }
 
-            if (!@rename($temporary, $path)) {
-                throw new RuntimeException('Could not replace the Reflag fallback file');
+            // Keep the lock file in place: deleting it can split writers across inodes.
+            $lock = @fopen($path . '.write-lock', 'c+b');
+            if ($lock === false) {
+                throw new RuntimeException('Could not open the Reflag fallback writer lock');
+            }
+            try {
+                self::lock($lock);
+                $current = self::read($path);
+                try {
+                    $stored = SnapshotJson::decode($current);
+                } catch (RuntimeException) {
+                    $stored = null; // A corrupt snapshot must not block recovery.
+                }
+                if (SnapshotJson::version($snapshot) < SnapshotJson::version($stored)) {
+                    return;
+                }
+                if (!@rename($temporary, $path)) {
+                    throw new RuntimeException('Could not replace the Reflag fallback file');
+                }
+            } finally {
+                fclose($lock);
             }
         } finally {
             if (is_file($temporary)) {
                 @unlink($temporary);
             }
+        }
+    }
+
+    /** @param resource $lock */
+    private static function lock($lock): void
+    {
+        for ($attempt = 0; ; ++$attempt) {
+            if (flock($lock, LOCK_EX | LOCK_NB, $wouldBlock)) {
+                return;
+            }
+            if (!$wouldBlock || $attempt >= 100) {
+                throw new RuntimeException('Could not acquire the Reflag fallback writer lock');
+            }
+            usleep(20000);
         }
     }
 
