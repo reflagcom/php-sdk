@@ -57,7 +57,7 @@ final class MemoryLogger extends AbstractLogger
 final class FakeReflag
 {
     /** @var array<string, list<Response|\Throwable>> */
-    public array $queues = ['/flags' => [], '/bulk' => []];
+    public array $queues = ['/flags' => [], '/bulk' => [], '/sse/server' => []];
 
     /** @var list<array{request: \Psr\Http\Message\RequestInterface}> */
     public array $history = [];

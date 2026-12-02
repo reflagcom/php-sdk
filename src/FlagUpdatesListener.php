@@ -117,7 +117,7 @@ final class FlagUpdatesListener
         try {
             $response = $this->http->sendRequest(new Request('GET', $url, $headers));
         } catch (Throwable $error) {
-            $this->logger->warning('Failed to connect to Reflag flag updates: {error}', ['error' => $error::class]);
+            $this->logger->warning('Failed to connect to Reflag flag updates: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
 
             return;
         }
@@ -148,7 +148,7 @@ final class FlagUpdatesListener
                     return;
                 }
 
-                $chunk = $body->read(8192);
+                $chunk = self::readChunk($body);
                 $this->tick();
                 if ($chunk === '') {
                     if (microtime(true) - $lastActivity > self::INACTIVITY_TIMEOUT) {
@@ -197,9 +197,26 @@ final class FlagUpdatesListener
                 }
             }
         } catch (Throwable $error) {
-            $this->logger->warning('Reflag flag updates stream failed: {error}', ['error' => $error::class]);
+            $this->logger->warning('Reflag flag updates stream failed: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
         } finally {
             $body->close();
+        }
+    }
+
+    /**
+     * Reads what is available. A read that hits the read timeout is an idle tick, not a failure:
+     * over TLS, PHP stream reads fail (and Guzzle throws) instead of returning an empty string.
+     */
+    private static function readChunk(StreamInterface $body): string
+    {
+        try {
+            return $body->read(8192);
+        } catch (\RuntimeException $error) {
+            if ($body->getMetadata('timed_out') === true && !$body->eof()) {
+                return '';
+            }
+
+            throw $error;
         }
     }
 
