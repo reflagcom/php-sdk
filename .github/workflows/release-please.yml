@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   release-please:
-    if: github.ref == 'refs/heads/main'
+    # Skipped until the repository is public (pre-release); then RELEASE_PLEASE_TOKEN is required.
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
