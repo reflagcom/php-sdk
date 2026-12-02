@@ -40,7 +40,7 @@ final class FlagUpdatesListener
 
     private readonly Closure $sleep;
 
-    private float $reconnectDelay = self::INITIAL_RECONNECT_DELAY;
+    private float $reconnectDelay;
 
     private float $lastDrain = 0.0;
 
@@ -50,7 +50,10 @@ final class FlagUpdatesListener
         ?LoggerInterface $logger = null,
         private readonly bool $drainTelemetry = true,
         ?Closure $sleep = null,
+        private readonly float $initialReconnectDelay = self::INITIAL_RECONNECT_DELAY,
+        private readonly float $maxReconnectDelay = self::MAX_RECONNECT_DELAY,
     ) {
+        $this->reconnectDelay = $initialReconnectDelay;
         if ($client->isOffline()) {
             throw new InvalidArgumentException('Push sync is unavailable in offline mode');
         }
@@ -87,7 +90,7 @@ final class FlagUpdatesListener
 
             $onEvent?->__invoke('disconnected', ['retryIn' => $this->reconnectDelay]);
             $deadline = microtime(true) + $this->reconnectDelay;
-            $this->reconnectDelay = min($this->reconnectDelay * 2, self::MAX_RECONNECT_DELAY);
+            $this->reconnectDelay = min($this->reconnectDelay * 2, $this->maxReconnectDelay);
             while (microtime(true) < $deadline && !$shouldStop() && !$expired()) {
                 $this->tick();
                 ($this->sleep)(min(1.0, max(0.0, $deadline - microtime(true))));
@@ -123,12 +126,13 @@ final class FlagUpdatesListener
         }
 
         if ($response->getStatusCode() !== 200) {
-            $this->logger->warning('Reflag flag updates returned HTTP {status}', ['status' => $response->getStatusCode()]);
+            $this->logger->warning('Reflag flag updates returned an invalid response: {status} {reason}', ['status' => $response->getStatusCode(), 'reason' => $response->getReasonPhrase()]);
 
             return;
         }
 
-        $this->reconnectDelay = self::INITIAL_RECONNECT_DELAY;
+        $this->reconnectDelay = $this->initialReconnectDelay;
+        $this->logger->debug('Reflag flag updates connection established');
         $onEvent?->__invoke('connected', []);
         // Cover updates missed while disconnected.
         $this->client->refreshFlags();
@@ -145,6 +149,8 @@ final class FlagUpdatesListener
         try {
             while (!$stop()) {
                 if ($body->eof()) {
+                    $this->logger->debug('Reflag flag updates stream closed; reconnecting');
+
                     return;
                 }
 
@@ -152,7 +158,7 @@ final class FlagUpdatesListener
                 $this->tick();
                 if ($chunk === '') {
                     if (microtime(true) - $lastActivity > self::INACTIVITY_TIMEOUT) {
-                        $this->logger->warning('Reflag flag updates stream stalled; reconnecting');
+                        $this->logger->debug('Reflag flag updates stream stalled; reconnecting');
 
                         return;
                     }
@@ -197,7 +203,8 @@ final class FlagUpdatesListener
                 }
             }
         } catch (Throwable $error) {
-            $this->logger->warning('Reflag flag updates stream failed: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
+            // Proxies and load balancers routinely end long-lived streams; like the .NET SDK, this is not a warning.
+            $this->logger->debug('Reflag flag updates stream failed; reconnecting: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
         } finally {
             $body->close();
         }
@@ -224,11 +231,30 @@ final class FlagUpdatesListener
     {
         $version = self::flagStateVersion($event, $payload);
         if ($version === null) {
+            if ($event === 'message' && self::isMalformed($payload)) {
+                // Never log the payload itself.
+                $this->logger->warning('Failed to parse Reflag flag updates message');
+            }
+
             return;
         }
 
         $this->client->refreshFlags($version);
         $onEvent?->__invoke('updated', ['flagStateVersion' => $version]);
+    }
+
+    private static function isMalformed(string $payload): bool
+    {
+        try {
+            $message = Json::decode($payload);
+            if (is_object($message) && ($message->name ?? null) === 'flags-updated' && is_string($message->data ?? null)) {
+                Json::decode($message->data);
+            }
+
+            return !is_object($message);
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     /** Extracts the version from a `flags-updated` message, or null for anything else. */
