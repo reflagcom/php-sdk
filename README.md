@@ -49,7 +49,7 @@ $model = Reflag::getFlag('model-config', ['name' => 'small']); // JSON object fl
 Pass a model, an array or a `ReflagContext` to evaluate for someone else, and bind it when you read several flags:
 
 ```php
-$reflag = Reflag::for($user, $team);
+$reflag = Reflag::for($user, $company);
 
 $reflag->getFlag('beta-search');
 $reflag->getFlag('model-config', null); // any JSON value
@@ -77,13 +77,13 @@ class User extends Authenticatable implements ProvidesReflagContext
     {
         return [
             'user' => ['id' => $this->id, 'name' => $this->name, 'email' => $this->email, 'role' => $this->role],
-            'company' => ['id' => $this->team_id, 'name' => $this->team->name, 'plan' => $this->team->plan],
+            'company' => ['id' => $this->company_id, 'name' => $this->company->name, 'plan' => $this->company->plan],
         ];
     }
 }
 ```
 
-Alternatively, set `context.company` in `config/reflag.php` to a relation or attribute such as `'currentTeam'`. You can also replace the resolver with your own `Reflag\Contracts\ContextResolver`.
+A Reflag **company** is whatever your app groups users into: a team, account, workspace or organization. Instead of implementing the interface, you can set `context.company` in `config/reflag.php` to a relation or attribute, for example `'currentTeam'` in a Jetstream app. You can also replace the resolver with your own `Reflag\Contracts\ContextResolver`.
 
 Attribute names are case-sensitive. Nested arrays are flattened for targeting (for example `company.address.country`), and lists work with the `ANY_OF`, `CONTAINS`, `IS` and `SET` operators.
 
@@ -143,8 +143,8 @@ Identical events are deduplicated across requests for 60 seconds, so checking th
 
 ```php
 Reflag::updateUser($user->id, ['plan' => 'pro']);
-Reflag::updateCompany($team->id, ['seats' => 25], userId: $user->id);
-Reflag::track($user->id, 'checkout-started', ['cart' => 199], companyId: $team->id);
+Reflag::updateCompany($company->id, ['seats' => 25], userId: $user->id);
+Reflag::track($user->id, 'checkout-started', ['cart' => 199], companyId: $company->id);
 ```
 
 Queue workers flush after every job; Octane flushes after every request.

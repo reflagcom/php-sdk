@@ -13,7 +13,7 @@ interface ContextResolver
     public function current(): ReflagContext;
 
     /**
-     * Converts a domain object (a user, team or company model) into a context.
+     * Converts a domain object (a user or company model) into a context.
      *
      * @param 'user'|'company' $role The part of the context the object fills, when it does not
      *                               implement {@see ProvidesReflagContext}.

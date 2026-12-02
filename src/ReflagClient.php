@@ -209,7 +209,7 @@ class ReflagClient
      * @param array<string, mixed>|ReflagContext|object|null $user    A full context array, a
      *        ReflagContext, or a user model. Null uses the current context.
      * @param array<string, mixed>|object|null               $company Company attributes or a
-     *        company/team model, merged into the context.
+     *        company model (your team, account or workspace), merged into the context.
      */
     public function for(mixed $user = null, mixed $company = null, bool $telemetry = true, ?bool $active = null): BoundClient
     {
