@@ -1,0 +1,12 @@
+{
+  "name": "reflag-php-evaluator-differential",
+  "private": true,
+  "type": "module",
+  "description": "Randomized differential test of the PHP evaluator against @reflag/flag-evaluation.",
+  "scripts": {
+    "check": "node generate.mjs 3000 20261202 cases.json && php -d memory_limit=1G compare.php cases.json"
+  },
+  "dependencies": {
+    "@reflag/flag-evaluation": "2.0.1"
+  }
+}

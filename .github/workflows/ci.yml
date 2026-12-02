@@ -107,6 +107,26 @@ jobs:
       - run: npm run check
         working-directory: tests/Interop/browser
 
+  evaluator-differential:
+    name: Reference evaluator differential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: composer update --no-interaction --no-progress
+      - run: npm ci --no-audit --no-fund
+        working-directory: tests/Interop/evaluator
+      - run: npm run check
+        working-directory: tests/Interop/evaluator
+
   example-app:
     name: Laravel example app
     runs-on: ubuntu-latest

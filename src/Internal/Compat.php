@@ -17,6 +17,8 @@ use stdClass;
  */
 final class Compat
 {
+    private const JS_SPACE = '[\\x{0009}-\\x{000D}\\x{0020}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]';
+
     /**
      * Flattens a normalized context into dotted paths. Lists become lists of strings; composite
      * list elements are JSON-encoded; empty objects become "".
@@ -65,6 +67,19 @@ final class Compat
         $result[$path] = Json::scalarString($value);
     }
 
+    /**
+     * String.prototype.toLowerCase(). PHP 8.3+ applies the Unicode Final_Sigma rule itself;
+     * on 8.2 a capital sigma that ends a word becomes ς first, so "ΣΑΣ" lowercases to "σας".
+     */
+    public static function lower(string $value): string
+    {
+        if (PHP_VERSION_ID < 80300 && str_contains($value, 'Σ')) {
+            $value = preg_replace('/(?<=\p{L})Σ(?!\p{L})/u', 'ς', $value) ?? $value;
+        }
+
+        return mb_strtolower($value, 'UTF-8');
+    }
+
     /** The SHA-256 cohort hash, with an inclusive range of 0..100000. */
     public static function hashInt(string $input): int
     {
@@ -81,7 +96,11 @@ final class Compat
             return NAN;
         }
 
-        $text = trim($value, " \t\n\r\v\f\u{00A0}\u{FEFF}");
+        // ECMAScript StrWhiteSpaceChar: WhiteSpace (including every Zs space) and LineTerminator.
+        $text = preg_replace('/^' . self::JS_SPACE . '+|' . self::JS_SPACE . '+$/u', '', $value);
+        if ($text === null) {
+            return NAN; // Not valid UTF-8, so not a string JavaScript could hold.
+        }
         if ($text === '') {
             return 0.0;
         }
