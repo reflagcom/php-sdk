@@ -95,7 +95,7 @@ final class LoopbackTest extends TestCase
     {
         $store = new InMemoryStore();
         $client = $this->client($store, ['refreshInterval' => 0.001, 'minRefreshInterval' => 0.0]);
-        $this->assertFalse($client->enabled('dash'));
+        $this->assertFalse($client->getFlag('dash'));
         usleep(2000);
         $client->terminate();
         file_put_contents(self::$state . '/version', '2');
@@ -105,7 +105,7 @@ final class LoopbackTest extends TestCase
         $requests = $this->requests('/flags');
         $this->assertSame(['', '"v1"', '"v1"'], array_column($requests, 'ifNoneMatch'));
         Definitions::clearMemo();
-        $this->assertTrue($this->client($store)->enabled('dash'), 'the changed 200 replaced the snapshot');
+        $this->assertTrue($this->client($store)->getFlag('dash'), 'the changed 200 replaced the snapshot');
     }
 
     public function testTelemetryIsPostedOverRealHttp(): void
@@ -122,7 +122,7 @@ final class LoopbackTest extends TestCase
     {
         $store = new InMemoryStore();
         $client = $this->client($store);
-        $this->assertFalse($client->enabled('dash'));
+        $this->assertFalse($client->getFlag('dash'));
 
         $updates = [];
         (new FlagUpdatesListener($client, drainTelemetry: false))->run(
@@ -144,7 +144,7 @@ final class LoopbackTest extends TestCase
         $this->assertSame('Bearer sec_loopback', $this->requests('/sse/server')[0]['auth']);
         $this->assertSame(2, $client->flagStateVersion());
         Definitions::clearMemo();
-        $this->assertTrue($this->client($store)->enabled('dash'));
+        $this->assertTrue($this->client($store)->getFlag('dash'));
     }
 
     public function testMessageParsing(): void

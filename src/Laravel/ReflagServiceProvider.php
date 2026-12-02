@@ -72,7 +72,7 @@ final class ReflagServiceProvider extends ServiceProvider
     private function registerBladeDirectives(): void
     {
         // @flag('key') … @elseflag('other') … @else … @endflag, and @unlessflag('key').
-        Blade::if('flag', static fn (string $key, mixed $context = null): bool => app(ReflagClient::class)->enabled($key, $context));
+        Blade::if('flag', static fn (string $key, mixed $context = null): bool => app(ReflagClient::class)->getFlag($key, false, $context) === true);
 
         // <script>window.reflagBootstrap = @reflagBootstrap;</script>
         Blade::directive('reflagBootstrap', static fn (string $expression): string => '<?php echo app(\\' . ReflagClient::class . '::class)->getFlagsForBootstrap(' . ($expression === '' ? '' : $expression) . ')->toHtmlSafeJson(); ?>');

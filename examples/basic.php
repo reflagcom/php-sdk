@@ -23,7 +23,7 @@ $context = ReflagContext::from([
 
 $flags = $reflag->bind($context);
 printf("status:        %s\n", $reflag->status()->name);
-printf("new-dashboard: %s\n", $flags->enabled('new-dashboard') ? 'on' : 'off');
+printf("new-dashboard: %s\n", $flags->getFlag('new-dashboard') ? 'on' : 'off');
 printf("example-theme: %s\n", $flags->getFlag('example-theme', 'light'));
 printf("all flags:     %s\n", json_encode($flags->getFlags()));
 

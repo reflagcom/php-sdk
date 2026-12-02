@@ -11,9 +11,6 @@ use Reflag\ReflagClient;
 
 /**
  * @method static mixed getFlag(string $key, mixed $default = false, mixed $context = null, bool $telemetry = true, ?bool $active = null)
- * @method static bool enabled(string $key, mixed $context = null)
- * @method static bool disabled(string $key, mixed $context = null)
- * @method static mixed value(string $key, mixed $default = null, mixed $context = null)
  * @method static array<string, mixed> getFlags(mixed $context = null, bool $telemetry = true, ?bool $active = null)
  * @method static \Reflag\BootstrappedFlags getFlagsForBootstrap(mixed $context = null, bool $telemetry = true, ?bool $active = null)
  * @method static \Reflag\BoundClient for(mixed $user = null, mixed $company = null, bool $telemetry = true, ?bool $active = null)

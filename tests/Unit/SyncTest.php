@@ -107,14 +107,14 @@ final class SyncTest extends TestCase
     {
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
         $client = $this->request();
-        $this->assertTrue($client->enabled('dash', ['other' => ['x' => 1]]));
+        $this->assertTrue($client->getFlag('dash', false, ['other' => ['x' => 1]]));
         $client->terminate();
         $this->assertCount(1, $this->reflag->requests('/flags'), 'fresh snapshots are not refetched');
 
         $this->clock->advance(61);
         $client = $this->request(['telemetryDriver' => TelemetryDriver::Cache]);
         $this->reflag->respond(304);
-        $this->assertTrue($client->enabled('dash'), 'stale snapshots are served immediately');
+        $this->assertTrue($client->getFlag('dash'), 'stale snapshots are served immediately');
         $this->assertCount(1, $this->reflag->requests('/flags'));
         $client->terminate();
 
@@ -124,7 +124,7 @@ final class SyncTest extends TestCase
 
         // Revalidated: fresh again, no further request.
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
         $this->assertCount(2, $this->reflag->requests('/flags'));
     }
@@ -132,16 +132,16 @@ final class SyncTest extends TestCase
     public function testChangedResponseReplacesSnapshotAndValidator(): void
     {
         $this->reflag->flags([Flags::boolean('dash')], 1, 'W/"one"');
-        $this->request()->enabled('dash');
+        $this->request()->getFlag('dash');
         $this->clock->advance(61);
 
         $this->reflag->flags([Flags::boolean('dash', ['nobody'])], 2, 'W/"two"');
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
 
         $client = $this->request();
-        $this->assertFalse($client->enabled('dash'));
+        $this->assertFalse($client->getFlag('dash'));
         $this->assertSame(2, $client->flagStateVersion());
 
         $this->clock->advance(61);
@@ -153,7 +153,7 @@ final class SyncTest extends TestCase
     public function testResponseWithoutEtagMakesNextRefreshUnconditional(): void
     {
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
-        $this->request()->enabled('dash');
+        $this->request()->getFlag('dash');
         $this->clock->advance(61);
         $this->reflag->flags([Flags::boolean('dash')], 2);
         $this->request()->refreshFlags();
@@ -168,7 +168,7 @@ final class SyncTest extends TestCase
     {
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $this->reflag->flags([Flags::boolean('dash')], 5, '"def"');
         $this->assertTrue($client->refreshFlags(5));
 
@@ -182,7 +182,7 @@ final class SyncTest extends TestCase
     public function testUnexpectedUnconditional304RecoversOnce(): void
     {
         $this->reflag->respond(304)->flags([Flags::boolean('dash')]);
-        $this->assertTrue($this->request()->enabled('dash'));
+        $this->assertTrue($this->request()->getFlag('dash'));
         $this->assertCount(2, $this->reflag->requests('/flags'));
         $this->assertSame('', $this->reflag->requests('/flags')[1]->getHeaderLine('If-None-Match'));
     }
@@ -191,7 +191,7 @@ final class SyncTest extends TestCase
     {
         $this->reflag->respond(304)->respond(304)->respond(304);
         $client = $this->request();
-        $this->assertFalse($client->enabled('dash'));
+        $this->assertFalse($client->getFlag('dash'));
         $this->assertSame(ClientStatus::Degraded, $client->status());
         $this->assertCount(2, $this->reflag->requests('/flags'));
     }
@@ -199,38 +199,38 @@ final class SyncTest extends TestCase
     public function testOlderVersionNeverReplacesNewer(): void
     {
         $this->reflag->flags([Flags::boolean('dash')], 10);
-        $this->request()->enabled('dash');
+        $this->request()->getFlag('dash');
         $this->reflag->flags([Flags::boolean('dash', ['nobody'])], 9);
         $client = $this->request();
         $client->refreshFlags();
 
-        $this->assertTrue($this->request()->enabled('dash'));
+        $this->assertTrue($this->request()->getFlag('dash'));
         $this->assertSame(10, $client->flagStateVersion());
     }
 
     public function testFailedRefreshKeepsSnapshotAndBacksOff(): void
     {
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
-        $this->request()->enabled('dash');
+        $this->request()->getFlag('dash');
         $this->clock->advance(61);
 
         $this->reflag->respond(503);
         $client = $this->request();
-        $this->assertTrue($client->enabled('dash'));
+        $this->assertTrue($client->getFlag('dash'));
         $client->terminate();
         $this->assertCount(2, $this->reflag->requests('/flags'));
 
         // Within the backoff window: no new attempt.
         $this->clock->advance(1);
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
         $this->assertCount(2, $this->reflag->requests('/flags'));
 
         $this->clock->advance(2);
         $this->reflag->respond(304);
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
         $this->assertCount(3, $this->reflag->requests('/flags'));
         $this->assertSame('"abc"', $this->reflag->requests('/flags')[2]->getHeaderLine('If-None-Match'), 'a failure keeps the validator');
@@ -255,17 +255,17 @@ final class SyncTest extends TestCase
     public function testColdStartOutageWithoutFallbackDoesNotStampede(): void
     {
         $this->reflag->respond(503);
-        $this->assertFalse($this->request()->enabled('dash'));
-        $this->assertFalse($this->request()->enabled('dash'));
+        $this->assertFalse($this->request()->getFlag('dash'));
+        $this->assertFalse($this->request()->getFlag('dash'));
         $this->assertCount(1, $this->reflag->requests('/flags'), 'later requests do not fetch synchronously');
 
         // The background refresh recovers once Reflag is back.
         $this->clock->advance(3);
         $this->reflag->flags([Flags::boolean('dash')]);
         $client = $this->request();
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
-        $this->assertTrue($this->request()->enabled('dash'));
+        $this->assertTrue($this->request()->getFlag('dash'));
     }
 
     public function testStaticFallbackOnColdStartOutage(): void
@@ -273,12 +273,12 @@ final class SyncTest extends TestCase
         $this->reflag->respond(503);
         $client = $this->request(['fallbackProvider' => ReflagFallbackProviders::static(['dash' => true, 'model' => ['name' => 'small']])]);
 
-        $this->assertTrue($client->enabled('dash'));
-        $this->assertSame(['name' => 'small'], $client->value('model'));
+        $this->assertTrue($client->getFlag('dash'));
+        $this->assertSame(['name' => 'small'], $client->getFlag('model', null));
         $this->assertSame(ClientStatus::Fallback, $client->status());
 
         $this->reflag->accepted();
-        $client->enabled('dash', ['user' => ['id' => 'u']]);
+        $client->getFlag('dash', false, ['user' => ['id' => 'u']]);
         $client->flush();
         foreach ($this->reflag->events() as $event) {
             $this->assertArrayNotHasKey('evalResult', $event, 'static values have no authored identity');
@@ -290,7 +290,7 @@ final class SyncTest extends TestCase
         $directory = sys_get_temp_dir() . '/reflag-test-' . bin2hex(random_bytes(4));
         $provider = ReflagFallbackProviders::file($directory);
         $this->reflag->flags([Flags::boolean('dash'), Flags::value('obj', new \stdClass())], 4, '"abc"');
-        $this->request(['fallbackProvider' => $provider])->enabled('dash');
+        $this->request(['fallbackProvider' => $provider])->getFlag('dash');
 
         $files = glob($directory . '/flags-fallback-v2-*.json');
         $this->assertCount(1, $files);
@@ -305,8 +305,8 @@ final class SyncTest extends TestCase
         $this->store = new SharedMemoryStore(new InMemoryStore($this->clock));
         $this->reflag->respond(503);
         $client = $this->request(['fallbackProvider' => $provider]);
-        $this->assertTrue($client->enabled('dash'));
-        $this->assertSame([], $client->value('obj'));
+        $this->assertTrue($client->getFlag('dash'));
+        $this->assertSame([], $client->getFlag('obj', null));
         $this->assertSame(ClientStatus::Fallback, $client->status());
 
         // The next refresh is unconditional: fallbacks carry no validator.
@@ -315,7 +315,7 @@ final class SyncTest extends TestCase
         $client->terminate();
         $this->assertSame('', $this->reflag->requests('/flags')[2]->getHeaderLine('If-None-Match'));
         $client = $this->request(['fallbackProvider' => $provider]);
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $this->assertSame(ClientStatus::Ready, $client->status());
 
         array_map('unlink', glob($directory . '/*'));
@@ -336,11 +336,11 @@ final class SyncTest extends TestCase
             }
         };
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
-        $this->request(['fallbackProvider' => $provider])->enabled('dash');
+        $this->request(['fallbackProvider' => $provider])->getFlag('dash');
         $this->clock->advance(61);
         $this->reflag->flags([Flags::boolean('dash')], 1, '"abc"');
         $client = $this->request(['fallbackProvider' => $provider]);
-        $client->enabled('dash');
+        $client->getFlag('dash');
         $client->terminate();
 
         $this->assertSame('', $this->reflag->requests('/flags')[1]->getHeaderLine('If-None-Match'));
@@ -360,7 +360,7 @@ final class SyncTest extends TestCase
         };
         $this->reflag->respond(503);
         $client = $this->request(['fallbackProvider' => $provider]);
-        $this->assertFalse($client->enabled('dash'));
+        $this->assertFalse($client->getFlag('dash'));
         $this->assertSame(ClientStatus::Degraded, $client->status());
     }
 
@@ -420,7 +420,7 @@ final class SyncTest extends TestCase
         $this->reflag->flags([Flags::boolean('dash')])->accepted(3);
         foreach ([1, 2] as $_) {
             $client = $this->request();
-            $client->enabled('dash', ['user' => ['id' => 'u']]);
+            $client->getFlag('dash', false, ['user' => ['id' => 'u']]);
             $client->terminate();
         }
 
@@ -428,7 +428,7 @@ final class SyncTest extends TestCase
         $this->clock->advance(61);
         $client = $this->request();
         $this->reflag->respond(304);
-        $client->enabled('dash', ['user' => ['id' => 'u']]);
+        $client->getFlag('dash', false, ['user' => ['id' => 'u']]);
         $client->terminate();
         $this->assertCount(2, $this->reflag->requests('/bulk'), 'sent again after the dedupe window');
     }
@@ -446,7 +446,7 @@ final class SyncTest extends TestCase
     public function testOfflineMakesNoRequests(): void
     {
         $client = $this->request(['offline' => true, 'fallbackProvider' => ReflagFallbackProviders::static(['dash' => true])]);
-        $this->assertFalse($client->enabled('dash'), 'offline mode does not load fallbacks');
+        $this->assertFalse($client->getFlag('dash'), 'offline mode does not load fallbacks');
         $client->track('u', 'e');
         $client->terminate();
         $this->assertSame([], $this->reflag->requests());

@@ -57,8 +57,8 @@ final class ClientTest extends TestCase
     {
         $client = new ReflagClient(new ReflagOptions(offline: true, flagOverrides: ['beta' => true, 'theme' => 'dark']));
 
-        $this->assertTrue($client->enabled('beta'));
-        $this->assertFalse($client->enabled('missing'));
+        $this->assertTrue($client->getFlag('beta'));
+        $this->assertFalse($client->getFlag('missing'));
         $this->assertSame('dark', $client->getFlag('theme', 'light'));
         $this->assertSame(10, $client->getFlag('limit', 10));
         $this->assertSame(ClientStatus::Offline, $client->status());
@@ -70,9 +70,9 @@ final class ClientTest extends TestCase
         $this->reflag->flags([Flags::boolean('dash', ['acme']), Flags::value('model', ['name' => 'large', 'max' => 2000])])->accepted();
         $client = $this->client();
 
-        $this->assertTrue($client->enabled('dash', ['company' => ['id' => 'acme']]));
-        $this->assertFalse($client->enabled('dash', ['company' => ['id' => 'other']]));
-        $this->assertSame(['name' => 'large', 'max' => 2000], $client->value('model'));
+        $this->assertTrue($client->getFlag('dash', false, ['company' => ['id' => 'acme']]));
+        $this->assertFalse($client->getFlag('dash', false, ['company' => ['id' => 'other']]));
+        $this->assertSame(['name' => 'large', 'max' => 2000], $client->getFlag('model', null));
         $this->assertSame(['name' => 'large', 'max' => 2000], $client->getFlag('model', ['name' => 'small']));
         $this->assertSame(ClientStatus::Ready, $client->status());
         $this->assertSame(1, $client->flagStateVersion());
@@ -91,7 +91,7 @@ final class ClientTest extends TestCase
         $this->assertSame('dark', $client->getFlag('theme', 'light'));
         $this->assertSame(0, $client->getFlag('count', 10), 'falsy values are preserved');
         $this->assertSame(0, $client->getFlag('count', 1.5), 'int and float share the number category');
-        $this->assertNull($client->value('nothing'), 'JSON null is accepted by value()');
+        $this->assertNull($client->getFlag('nothing', null), 'a null default accepts JSON null');
         $this->assertSame('fallback', $client->getFlag('nothing', 'fallback'));
         $this->assertSame([], $client->getFlag('obj', ['a' => 1]));
         $this->assertSame(['x'], $client->getFlag('obj', ['x']), 'objects do not satisfy list defaults');
@@ -103,25 +103,25 @@ final class ClientTest extends TestCase
         $this->reflag->flags([Flags::value('one', 1), Flags::value('yes', 'true')]);
         $client = $this->client();
 
-        $this->assertFalse($client->enabled('one'));
-        $this->assertFalse($client->enabled('yes'));
+        $this->assertFalse($client->getFlag('one'));
+        $this->assertFalse($client->getFlag('yes'));
     }
 
     public function testReturnedValuesAreDetached(): void
     {
         $this->reflag->flags([Flags::value('cfg', ['list' => [1, 2]])]);
         $client = $this->client();
-        $value = $client->value('cfg');
+        $value = $client->getFlag('cfg', null);
         $value['list'][] = 3;
 
-        $this->assertSame(['list' => [1, 2]], $client->value('cfg'));
+        $this->assertSame(['list' => [1, 2]], $client->getFlag('cfg', null));
     }
 
     public function testCheckEventsCarryVariantIdentityNotPayload(): void
     {
         $this->reflag->flags([Flags::value('model', ['name' => 'large'], 'large-model')], 7)->accepted(2);
         $client = $this->client();
-        $client->value('model', null, ['user' => ['id' => 42, 'name' => 'Ada'], 'company' => ['id' => 'acme']]);
+        $client->getFlag('model', null, ['user' => ['id' => 42, 'name' => 'Ada'], 'company' => ['id' => 'acme']]);
         $client->getFlag('missing', false, ['user' => ['id' => 42, 'name' => 'Ada']]);
         $client->flush();
 
@@ -153,7 +153,7 @@ final class ClientTest extends TestCase
     {
         $this->reflag->flags([Flags::boolean('dash'), Flags::value('theme', 'dark')])->accepted();
         $client = $this->client(['flagOverrides' => ['dash' => false]]);
-        $client->enabled('dash', ['user' => ['id' => 'u']]);
+        $client->getFlag('dash', false, ['user' => ['id' => 'u']]);
         $client->getFlag('theme', 5, ['user' => ['id' => 'u']]);
         $client->flush();
 
@@ -168,10 +168,10 @@ final class ClientTest extends TestCase
         $this->reflag->flags([Flags::boolean('dash')])->accepted();
         $client = $this->client();
         for ($i = 0; $i < 5; $i++) {
-            $client->enabled('dash', ['user' => ['id' => 'u']]);
+            $client->getFlag('dash', false, ['user' => ['id' => 'u']]);
         }
 
-        $client->enabled('dash', ['user' => ['id' => 'other']]);
+        $client->getFlag('dash', false, ['user' => ['id' => 'other']]);
         $client->flush();
 
         $checks = array_filter($this->reflag->events(), static fn ($e) => $e['type'] === 'feature-flag-event');
@@ -184,7 +184,7 @@ final class ClientTest extends TestCase
         $this->reflag->flags([Flags::boolean('dash')]);
         $client = $this->client();
         $bound = $client->for(['user' => ['id' => 'u']], telemetry: false);
-        $bound->enabled('dash');
+        $bound->getFlag('dash');
         $bound->track('opened');
         $client->flush();
 
@@ -211,19 +211,19 @@ final class ClientTest extends TestCase
         $client = new ReflagClient(new ReflagOptions(offline: true, flagOverrides: ['a' => true]));
         $client->setFlagOverrides(fn (ReflagContext $context) => ['a' => $context->companyId() === 'qa']);
 
-        $this->assertTrue($client->enabled('a', ['company' => ['id' => 'qa']]));
-        $result = $client->withFlagOverrides(['a' => 'scoped'], fn () => $client->value('a', null, ['company' => ['id' => 'qa']]));
+        $this->assertTrue($client->getFlag('a', false, ['company' => ['id' => 'qa']]));
+        $result = $client->withFlagOverrides(['a' => 'scoped'], fn () => $client->getFlag('a', null, ['company' => ['id' => 'qa']]));
         $this->assertSame('scoped', $result);
-        $this->assertTrue($client->enabled('a', ['company' => ['id' => 'qa']]));
+        $this->assertTrue($client->getFlag('a', false, ['company' => ['id' => 'qa']]));
 
         try {
             $client->withFlagOverrides(['a' => false], fn () => throw new \RuntimeException('boom'));
         } catch (\RuntimeException) {
         }
 
-        $this->assertTrue($client->enabled('a', ['company' => ['id' => 'qa']]));
+        $this->assertTrue($client->getFlag('a', false, ['company' => ['id' => 'qa']]));
         $client->clearFlagOverrides();
-        $this->assertFalse($client->enabled('a', ['company' => ['id' => 'qa']]));
+        $this->assertFalse($client->getFlag('a', false, ['company' => ['id' => 'qa']]));
     }
 
     public function testEnvironmentOverrides(): void
@@ -232,9 +232,9 @@ final class ClientTest extends TestCase
         $_ENV['REFLAG_FLAGS_DISABLED'] = 'three';
         try {
             $client = new ReflagClient(new ReflagOptions(offline: true, flagOverrides: ['two' => false]));
-            $this->assertTrue($client->enabled('one'));
-            $this->assertFalse($client->enabled('two'), 'explicit overrides win over the environment');
-            $this->assertFalse($client->enabled('three'));
+            $this->assertTrue($client->getFlag('one'));
+            $this->assertFalse($client->getFlag('two'), 'explicit overrides win over the environment');
+            $this->assertFalse($client->getFlag('three'));
         } finally {
             unset($_ENV['REFLAG_FLAGS_ENABLED'], $_ENV['REFLAG_FLAGS_DISABLED']);
         }
@@ -269,20 +269,20 @@ final class ClientTest extends TestCase
     {
         $client = new ReflagClient(new ReflagOptions(offline: true));
         $this->expectException(InvalidArgumentException::class);
-        $client->enabled('x', ['users' => ['id' => 'u']]);
+        $client->getFlag('x', false, ['users' => ['id' => 'u']]);
     }
 
     public function testRejectsBooleanIdsAndUnsupportedObjects(): void
     {
         $client = new ReflagClient(new ReflagOptions(offline: true));
         try {
-            $client->enabled('x', ['user' => ['id' => true]]);
+            $client->getFlag('x', false, ['user' => ['id' => true]]);
             $this->fail('boolean IDs must be rejected');
         } catch (InvalidArgumentException) {
         }
 
         $this->expectException(TypeError::class);
-        $client->enabled('x', new \DateTimeImmutable());
+        $client->getFlag('x', false, new \DateTimeImmutable());
     }
 
     public function testProvidesReflagContextObjects(): void
@@ -296,9 +296,9 @@ final class ClientTest extends TestCase
             }
         };
 
-        $this->assertTrue($client->enabled('dash', $user));
-        $this->assertTrue($client->for($user)->enabled('dash'));
-        $this->assertFalse($client->for($user, ['id' => 'other'])->enabled('dash'));
+        $this->assertTrue($client->getFlag('dash', false, $user));
+        $this->assertTrue($client->for($user)->getFlag('dash'));
+        $this->assertFalse($client->for($user, ['id' => 'other'])->getFlag('dash'));
     }
 
     public function testArrayValuedContextTargeting(): void
@@ -311,9 +311,9 @@ final class ClientTest extends TestCase
         $this->reflag->flags([$flag]);
         $client = $this->client();
 
-        $this->assertTrue($client->enabled('admins', ['user' => ['id' => 'u', 'roles' => ['editor', 'admin']]]));
-        $this->assertFalse($client->enabled('admins', ['user' => ['id' => 'u', 'roles' => ['Admin']]]));
-        $this->assertFalse($client->enabled('admins', ['user' => ['id' => 'u', 'roles' => []]]));
+        $this->assertTrue($client->getFlag('admins', false, ['user' => ['id' => 'u', 'roles' => ['editor', 'admin']]]));
+        $this->assertFalse($client->getFlag('admins', false, ['user' => ['id' => 'u', 'roles' => ['Admin']]]));
+        $this->assertFalse($client->getFlag('admins', false, ['user' => ['id' => 'u', 'roles' => []]]));
     }
 
     public function testInvalidCollectionKeepsDefaultsAndLogsWithoutBody(): void
@@ -321,7 +321,7 @@ final class ClientTest extends TestCase
         $this->reflag->respond(200, '{"success":true,"protocolVersion":2,"flagStateVersion":1,"flags":[{"key":"x","secret_payload":"zzz"}],"segments":[]}');
         $client = $this->client();
 
-        $this->assertFalse($client->enabled('x'));
+        $this->assertFalse($client->getFlag('x'));
         $this->assertSame(ClientStatus::Degraded, $client->status());
         foreach ($this->logger->records as [$level, $message, $context]) {
             $this->assertStringNotContainsString('zzz', $message . json_encode($context));
@@ -332,7 +332,7 @@ final class ClientTest extends TestCase
     {
         $this->reflag->respond(200, '{"success":true,"protocolVersion":1,"flags":[]}');
         $client = $this->client();
-        $this->assertFalse($client->enabled('x'));
+        $this->assertFalse($client->getFlag('x'));
         $this->assertSame(ClientStatus::Degraded, $client->status());
     }
 
@@ -340,7 +340,7 @@ final class ClientTest extends TestCase
     {
         $this->reflag->flags([]);
         $client = $this->client();
-        $this->assertFalse($client->enabled('x'));
+        $this->assertFalse($client->getFlag('x'));
         $this->assertSame(ClientStatus::Ready, $client->status());
     }
 
@@ -358,10 +358,10 @@ final class ClientTest extends TestCase
     {
         $store = new InMemoryStore($this->clock);
         $this->reflag->flags([Flags::boolean('dash')]);
-        $this->assertTrue($this->client(['store' => $store])->enabled('dash'));
+        $this->assertTrue($this->client(['store' => $store])->getFlag('dash'));
         Definitions::clearMemo();
 
-        $this->assertTrue($this->client(['store' => $store])->enabled('dash'));
+        $this->assertTrue($this->client(['store' => $store])->getFlag('dash'));
         $this->assertCount(1, $this->reflag->requests('/flags'));
     }
 }

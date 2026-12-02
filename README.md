@@ -37,13 +37,13 @@ Reads without an explicit context use the signed-in user:
 ```php
 use Reflag\Laravel\Facades\Reflag;
 
-if (Reflag::enabled('new-dashboard')) {
+if (Reflag::getFlag('new-dashboard')) {
     // …
 }
 
 $theme = Reflag::getFlag('theme', 'light');                 // string flag, default 'light'
 $limit = Reflag::getFlag('upload-limit-mb', 10);            // number flag
-$model = Reflag::value('model-config', ['name' => 'small']); // JSON object flag
+$model = Reflag::getFlag('model-config', ['name' => 'small']); // JSON object flag
 ```
 
 Pass a model, an array or a `ReflagContext` to evaluate for someone else, and bind it when you read several flags:
@@ -51,11 +51,11 @@ Pass a model, an array or a `ReflagContext` to evaluate for someone else, and bi
 ```php
 $reflag = Reflag::for($user, $team);
 
-$reflag->enabled('beta-search');
-$reflag->value('model-config');
+$reflag->getFlag('beta-search');
+$reflag->getFlag('model-config', null); // any JSON value
 $reflag->track('report-exported', ['format' => 'csv']);
 
-Reflag::enabled('beta-search', [
+Reflag::getFlag('beta-search', context: [
     'user' => ['id' => 'user-123', 'email' => 'ada@example.com', 'role' => 'admin'],
     'company' => ['id' => 'acme', 'plan' => 'enterprise'],
     'other' => ['region' => 'eu'],
@@ -188,7 +188,7 @@ $reflag = new ReflagClient(new ReflagOptions(
     store: new Psr16Store($cache), // any PSR-16 cache; omit in CLI scripts and long-running workers
 ));
 
-$enabled = $reflag->enabled('new-dashboard', ['user' => ['id' => 'user-123'], 'company' => ['id' => 'acme']]);
+$enabled = $reflag->getFlag('new-dashboard', context: ['user' => ['id' => 'user-123'], 'company' => ['id' => 'acme']]);
 
 // At the end of the request or job (also runs when the client is destroyed):
 $reflag->terminate();
@@ -204,16 +204,16 @@ To push updates outside Laravel, run a small daemon:
 
 ## Multivariate flags
 
-The default you pass selects the JSON type you expect:
+`getFlag` is the only read method. The default you pass selects the JSON type you expect:
 
 | Call | Returns |
 | --- | --- |
-| `enabled('x')`, `getFlag('x')` | `true` only for a resolved `true`; anything else is `false` |
+| `getFlag('x')` | `true` only for a resolved `true`; anything else is `false` |
 | `getFlag('x', 'light')` | a string, or the default |
 | `getFlag('x', 10)` | an int or float, or the default |
 | `getFlag('x', ['a' => 1])` | an associative array (JSON object), or the default |
 | `getFlag('x', ['a', 'b'])` | a list (JSON array), or the default |
-| `value('x')` | any JSON value, including `null` |
+| `getFlag('x', null)` | any JSON value, including `null` |
 
 When a flag has no value or its value has a different type, you get the default and a warning is logged. Values are never coerced: `"false"` is not `false`, and `1` is not `true`. Falsy values such as `0`, `""` and `[]` are returned as they are.
 
@@ -270,7 +270,7 @@ Leave telemetry on for normal traffic. Turn it off when you evaluate flags on so
 
 ```php
 $reflag = Reflag::for($customer, telemetry: false);
-$reflag->enabled('new-dashboard'); // no check, no attribute sync
+$reflag->getFlag('new-dashboard'); // no check, no attribute sync
 $reflag->track('viewed');           // no-op
 ```
 

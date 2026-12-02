@@ -68,10 +68,10 @@ final class LaravelTest extends TestCase
         $this->app->forgetInstance(\Reflag\Contracts\ContextResolver::class);
         $this->app->forgetInstance(ReflagClient::class);
 
-        $this->assertFalse(Reflag::enabled('dash'), 'guests have no company');
+        $this->assertFalse(Reflag::getFlag('dash'), 'guests have no company');
         $this->actingAs(new GenericUser(['id' => 7, 'name' => 'Ada', 'email' => 'ada@example.com', 'team_id' => 'acme', 'remember_token' => null]));
-        $this->assertTrue(Reflag::enabled('dash'));
-        $this->assertTrue(Reflag::for(['company' => ['id' => 'acme']])->enabled('dash'));
+        $this->assertTrue(Reflag::getFlag('dash'));
+        $this->assertTrue(Reflag::for(['company' => ['id' => 'acme']])->getFlag('dash'));
 
         $this->app->terminate();
         $events = $this->reflag->events();
@@ -88,8 +88,8 @@ final class LaravelTest extends TestCase
             }
         };
 
-        $this->assertTrue(Reflag::enabled('dash', $user));
-        $this->assertTrue(Reflag::for($user)->enabled('dash'));
+        $this->assertTrue(Reflag::getFlag('dash', false, $user));
+        $this->assertTrue(Reflag::for($user)->getFlag('dash'));
     }
 
     public function testConfigOverridesAndEnvironmentLists(): void
@@ -98,8 +98,8 @@ final class LaravelTest extends TestCase
         $this->app->forgetInstance(ReflagClient::class);
 
         $this->assertSame('dark', Reflag::getFlag('theme', 'light'));
-        $this->assertTrue(Reflag::enabled('a'));
-        $this->assertFalse(Reflag::enabled('c'));
+        $this->assertTrue(Reflag::getFlag('a'));
+        $this->assertFalse(Reflag::getFlag('c'));
         $this->assertSame(ClientStatus::Offline, Reflag::status());
     }
 
@@ -123,8 +123,8 @@ final class LaravelTest extends TestCase
     {
         $fake = Reflag::fake(['dash' => true, 'model' => ['name' => 'big']]);
 
-        $this->assertTrue(Reflag::enabled('dash', ['user' => ['id' => 'u1']]));
-        $this->assertSame(['name' => 'big'], Reflag::value('model'));
+        $this->assertTrue(Reflag::getFlag('dash', false, ['user' => ['id' => 'u1']]));
+        $this->assertSame(['name' => 'big'], Reflag::getFlag('model', null));
         Reflag::track('u1', 'opened', ['surface' => 'nav']);
         Reflag::updateUser('u1');
 
@@ -141,9 +141,9 @@ final class LaravelTest extends TestCase
     public function testFakeUsesTheSignedInUser(): void
     {
         $fake = Reflag::fake(fn (ReflagContext $context) => ['beta' => $context->userId() === '5']);
-        $this->assertFalse(Reflag::enabled('beta'));
+        $this->assertFalse(Reflag::getFlag('beta'));
         $this->actingAs(new GenericUser(['id' => 5, 'remember_token' => null]));
-        $this->assertTrue(Reflag::enabled('beta'));
+        $this->assertTrue(Reflag::getFlag('beta'));
         $fake->assertNothingTracked();
     }
 
@@ -182,7 +182,7 @@ final class LaravelTest extends TestCase
         Reflag::clearResolvedInstances();
         Definitions::clearMemo();
         Reflag::track('u1', 'second');
-        $this->assertTrue(Reflag::enabled('dash'));
+        $this->assertTrue(Reflag::getFlag('dash'));
         $this->app->terminate();
         $this->assertCount(1, $this->reflag->requests('/bulk'));
         $this->assertCount(1, $this->reflag->requests('/flags'), 'definitions came from the database cache');

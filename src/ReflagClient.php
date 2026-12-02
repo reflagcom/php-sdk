@@ -124,8 +124,8 @@ class ReflagClient
      *
      * Without a default this is a Boolean read: anything other than a resolved `true` returns
      * `false`. A default selects the expected JSON category (bool, number, string, list or
-     * object); a value of another category returns the default and logs a warning. Use
-     * {@see value()} (default `null`) to accept any JSON value.
+     * object); a value of another category returns the default and logs a warning. A `null`
+     * default accepts any JSON value.
      *
      * @param array<string, mixed>|ReflagContext|ProvidesReflagContext|object|null $context
      *        Defaults to the context resolver's current context (in Laravel, the signed-in user).
@@ -153,23 +153,6 @@ class ReflagClient
         }
 
         return Json::toNative($useDefault ? $default : $result['value']);
-    }
-
-    /** Whether a Boolean flag is enabled for the context. */
-    public function enabled(string $key, mixed $context = null): bool
-    {
-        return $this->getFlag($key, false, $context) === true;
-    }
-
-    public function disabled(string $key, mixed $context = null): bool
-    {
-        return !$this->enabled($key, $context);
-    }
-
-    /** Reads a multivariate flag's value. With the default `null`, any JSON value is accepted. */
-    public function value(string $key, mixed $default = null, mixed $context = null): mixed
-    {
-        return $this->getFlag($key, $default, $context);
     }
 
     /**

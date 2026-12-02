@@ -25,22 +25,6 @@ final class BoundClient
         return $this->client->getFlag($key, $default, $this->context, $this->telemetry, $this->active);
     }
 
-    public function enabled(string $key): bool
-    {
-        return $this->getFlag($key) === true;
-    }
-
-    public function disabled(string $key): bool
-    {
-        return !$this->enabled($key);
-    }
-
-    /** Reads a multivariate value. With the default `null`, any JSON value is accepted. */
-    public function value(string $key, mixed $default = null): mixed
-    {
-        return $this->getFlag($key, $default);
-    }
-
     /** @return array<string, mixed> */
     public function getFlags(): array
     {

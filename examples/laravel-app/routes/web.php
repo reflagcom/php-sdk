@@ -35,12 +35,12 @@ Route::get('/api', fn () => [
 Route::get('/flags/{key}', function (Request $request, string $key) use ($context) {
     $reflag = Reflag::bind($context($request));
 
-    return ['key' => $key, 'enabled' => $reflag->enabled($key), 'context' => $context($request)];
+    return ['key' => $key, 'enabled' => $reflag->getFlag($key), 'context' => $context($request)];
 });
 
 // Multivariate flags hold any JSON value.
 Route::get('/config/{key}', function (Request $request, string $key) use ($context) {
-    return ['key' => $key, 'value' => Reflag::bind($context($request))->value($key)];
+    return ['key' => $key, 'value' => Reflag::bind($context($request))->getFlag($key, null)];
 });
 
 Route::get('/bootstrap', fn (Request $request) => Reflag::getFlagsForBootstrap($context($request)));

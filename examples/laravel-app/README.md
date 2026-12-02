@@ -44,8 +44,8 @@ curl -X POST -H 'Content-Type: application/json' -d '{"format":"csv"}' \
 | Route | Shows |
 | --- | --- |
 | `/` | Blade `@flag`/`@elseflag`, a multivariate `getFlag` default, and `@reflagBootstrap` |
-| `/flags/{key}` | `Reflag::bind($context)->enabled($key)` |
-| `/config/{key}` | `value($key)`: any JSON value of a multivariate flag |
+| `/flags/{key}` | `Reflag::bind($context)->getFlag($key)` |
+| `/config/{key}` | `getFlag($key, null)`: any JSON value of a multivariate flag |
 | `/bootstrap` | `getFlagsForBootstrap($context)` for browser SDKs (client-visible flags only) |
 | `/track/{event}` | `track($event, $attributes)` |
 
