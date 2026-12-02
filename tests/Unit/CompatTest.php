@@ -29,12 +29,4 @@ final class CompatTest extends TestCase
         $this->assertNan(Compat::parseNumber("\u{200B}5")); // zero-width space is not whitespace
         $this->assertNan(Compat::parseNumber("5\xFF"));
     }
-
-    public function testLowerMatchesJavaScriptIncludingFinalSigma(): void
-    {
-        $this->assertSame('σας', Compat::lower('ΣΑΣ'));
-        $this->assertSame('σ', Compat::lower('Σ'));
-        $this->assertSame('οδυσσεύς και', Compat::lower('ΟΔΥΣΣΕΎΣ ΚΑΙ'));
-        $this->assertSame('straße i̇stanbul ǆ', Compat::lower('STRAßE İstanbul ǅ'));
-    }
 }

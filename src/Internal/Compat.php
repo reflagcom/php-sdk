@@ -67,19 +67,6 @@ final class Compat
         $result[$path] = Json::scalarString($value);
     }
 
-    /**
-     * String.prototype.toLowerCase(). PHP 8.3+ applies the Unicode Final_Sigma rule itself;
-     * on 8.2 a capital sigma that ends a word becomes ς first, so "ΣΑΣ" lowercases to "σας".
-     */
-    public static function lower(string $value): string
-    {
-        if (PHP_VERSION_ID < 80300 && str_contains($value, 'Σ')) {
-            $value = preg_replace('/(?<=\p{L})Σ(?!\p{L})/u', 'ς', $value) ?? $value;
-        }
-
-        return mb_strtolower($value, 'UTF-8');
-    }
-
     /** The SHA-256 cohort hash, with an inclusive range of 0..100000. */
     public static function hashInt(string $input): int
     {

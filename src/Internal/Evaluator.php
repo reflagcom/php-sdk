@@ -350,9 +350,9 @@ final class Evaluator
 
         switch ($operator) {
             case 'CONTAINS':
-                return $target !== null && str_contains(Compat::lower($value), Compat::lower($target));
+                return $target !== null && str_contains(mb_strtolower($value), mb_strtolower($target));
             case 'NOT_CONTAINS':
-                return $target !== null && !str_contains(Compat::lower($value), Compat::lower($target));
+                return $target !== null && !str_contains(mb_strtolower($value), mb_strtolower($target));
             case 'GT':
             case 'LT':
                 $left = Compat::parseNumber($value);

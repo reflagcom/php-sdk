@@ -3,6 +3,7 @@
 // numbers, arrays, composite elements), evaluated by the published reference evaluator.
 // Usage: node generate.mjs <collections> <seed> <output.json>. compare.php checks PHP against it.
 // Date inputs stay ISO or clearly invalid: V8's lenient date parsing is a documented exception.
+// CI runs this on PHP 8.3+: PHP 8.2's mb_strtolower lacks the Greek final-sigma rule, an accepted gap.
 import { newEvaluator } from "@reflag/flag-evaluation";
 import { writeFileSync } from "node:fs";
 let seed = Number(process.argv[3] ?? 1);
