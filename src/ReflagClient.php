@@ -165,6 +165,7 @@ class ReflagClient
         [$flags, $collection] = $this->evaluate($context, null, $telemetry, $active);
         $values = [];
         foreach ($flags as $key => $result) {
+            $key = (string) $key; // PHP turns numeric-string keys like "123" into ints.
             $this->warnDiagnostics($result);
             if ($telemetry) {
                 $this->queueCheck($context, $result, $collection?->version);
@@ -186,6 +187,7 @@ class ReflagClient
         [$flags, $collection] = $this->evaluate($context, null, $telemetry, $active);
         $public = [];
         foreach ($flags as $key => $result) {
+            $key = (string) $key; // PHP turns numeric-string keys like "123" into ints.
             if ($collection === null || !$collection->evaluator->hasFlag($key) || $collection->evaluator->isSecret($key)) {
                 continue;
             }
@@ -425,12 +427,14 @@ class ReflagClient
             if ($collection->source === 'static') {
                 // Static values do not identify authored variants.
                 foreach ($flags as $name => $result) {
+                    $name = (string) $name;
                     $flags[$name] = self::localResult($name, $result['value'] ?? null, array_key_exists('value', $result));
                 }
             }
         }
 
         foreach ($this->overrides->resolve($context) as $name => $value) {
+            $name = (string) $name;
             if ($key === null || $key === $name) {
                 $flags[$name] = self::localResult($name, $value, true);
             }

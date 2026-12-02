@@ -21,7 +21,7 @@ use Reflag\Tests\FrozenClock;
 use Reflag\Tests\MemoryLogger;
 
 /** A store that reports itself as shared, standing in for Redis/memcached/database caches. */
-final class SharedMemoryStore implements \Reflag\Contracts\SharedStore
+class SharedMemoryStore implements \Reflag\Contracts\SharedStore
 {
     public function __construct(public InMemoryStore $inner)
     {
@@ -456,5 +456,134 @@ final class SyncTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         (new FileFallbackProvider(sys_get_temp_dir()))->load('../etc/passwd');
+    }
+
+    private function prefix(): string
+    {
+        return 'reflag:' . substr(Json::canonicalHash(['secret' => 'sec_test', 'endpoint' => 'https://front.reflag.com/', 'protocol' => 2]), 0, 16) . ':';
+    }
+
+    public function testNumericFlagKeysWork(): void
+    {
+        $this->reflag->flags([Flags::boolean('123', secret: false), Flags::boolean('dash')]);
+        $client = $this->request();
+        $client->setFlagOverrides(['456' => true]);
+
+        $this->assertTrue($client->getFlag('123'));
+        $this->assertTrue($client->getFlag('456'));
+        $this->assertSame(['123' => true, 'dash' => true, '456' => true], $client->getFlags());
+        $this->assertArrayHasKey('123', $client->getFlagsForBootstrap()->flags);
+    }
+
+    public function testUnavailableStoreServesDefaults(): void
+    {
+        $store = new class (new InMemoryStore($this->clock)) extends SharedMemoryStore {
+            public function get(string $key): mixed
+            {
+                throw new \RuntimeException('connection refused');
+            }
+        };
+        $client = $this->request(['store' => $store, 'flagOverrides' => ['forced' => true]]);
+
+        $this->assertFalse($client->getFlag('dash'));
+        $this->assertSame('fallback', $client->getFlag('dash', 'fallback'));
+        $this->assertTrue($client->getFlag('forced'), 'overrides still apply');
+        $this->assertSame(ClientStatus::Degraded, $client->status());
+        $this->assertContains('Reflag could not read flag definitions from the shared store: {error}', $this->logger->messages());
+        $client->terminate();
+    }
+
+    public function testConcurrentRefreshDoesNotLookLikeAnEvictedSnapshot(): void
+    {
+        $this->reflag->flags([Flags::boolean('dash', ['nobody'])], 1)->flags([Flags::boolean('dash')], 2);
+        $this->request()->getFlag('dash');
+
+        // Another process publishes v2 (deleting the v1 snapshot) between this request's meta
+        // read and its snapshot read.
+        $other = $this->request();
+        $inner = $this->store->inner;
+        $racing = new class ($inner, fn () => $other->refreshFlags()) extends SharedMemoryStore {
+            private bool $raced = false;
+
+            public function __construct(InMemoryStore $inner, private readonly \Closure $race)
+            {
+                parent::__construct($inner);
+            }
+
+            public function get(string $key): mixed
+            {
+                if (!$this->raced && str_contains($key, ':snapshot:')) {
+                    $this->raced = true;
+                    ($this->race)();
+                }
+
+                return parent::get($key);
+            }
+        };
+        Definitions::clearMemo();
+        $client = new ReflagClient(new ReflagOptions(secretKey: 'sec_test', httpClient: $this->reflag->client, clock: $this->clock, store: $racing, logger: $this->logger, telemetryDriver: TelemetryDriver::Request));
+
+        $this->assertTrue($client->getFlag('dash'), 'served the snapshot the concurrent refresh published');
+        $this->assertCount(2, $this->reflag->requests('/flags'), 'no cold-start refetch');
+        $this->assertSame(2, $client->flagStateVersion());
+    }
+
+    public function testOlderServerVersionCountsAsRevalidation(): void
+    {
+        $this->reflag->flags([Flags::boolean('dash')], 5)->flags([Flags::boolean('dash', ['nobody'])], 4);
+        $client = $this->request();
+        $this->assertTrue($client->getFlag('dash'));
+        $this->clock->advance(61);
+        $client->terminate();
+        $this->assertCount(2, $this->reflag->requests('/flags'), 'revalidated against a lagging replica');
+
+        $client = $this->request();
+        $this->assertTrue($client->getFlag('dash'), 'kept the newer definitions');
+        $this->clock->advance(2);
+        $client->terminate();
+        $this->assertCount(2, $this->reflag->requests('/flags'), 'no refetch loop');
+
+        $this->reflag->flags([Flags::boolean('dash')], 5);
+        $this->assertFalse($client->refreshFlags(waitForVersion: 6), 'the target version was not reached');
+    }
+
+    public function testEvictedSequenceCounterKeepsDraining(): void
+    {
+        $this->reflag->flags([]);
+        $this->store->put($this->prefix() . 'events:cursor', 5000);
+        $this->store->put($this->prefix() . 'events:last-drain', (float) $this->clock->now()->format('U'));
+
+        $client = $this->request(['telemetryDriver' => TelemetryDriver::Cache]);
+        $client->updateUser('u1');
+        $client->terminate();
+        $this->assertSame(1, $client->drainTelemetry());
+        $this->assertSame('u1', $this->reflag->events()[0]['userId']);
+    }
+
+    public function testUnexpectedSendErrorsCountAsDropped(): void
+    {
+        $http = new class implements \Psr\Http\Client\ClientInterface {
+            public function sendRequest(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                throw new \RuntimeException('proxy misconfigured');
+            }
+        };
+        $client = $this->request(['httpClient' => $http, 'batchSize' => 1]);
+        $client->updateUser('u1');
+        $client->updateUser('u2');
+        $client->flush();
+        $this->assertSame(2, $client->droppedEvents());
+    }
+
+    public function testEventDroppedWhileQueueIsFullIsNotMarkedSeen(): void
+    {
+        $this->reflag->flags([]);
+        $client = $this->request(['maxPendingEvents' => 1]);
+        $client->updateUser('u1');
+        $client->updateUser('u2');
+        $client->flush();
+        $client->updateUser('u2');
+        $client->flush();
+        $this->assertSame(['u1', 'u2'], array_column($this->reflag->events(), 'userId'));
     }
 }

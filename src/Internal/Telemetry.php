@@ -82,16 +82,16 @@ final class Telemetry
             return;
         }
 
-        $this->seen[$hash] = $now;
-        if (count($this->seen) > $this->maxPendingEvents) {
-            $this->seen = array_slice($this->seen, (int) ($this->maxPendingEvents / 2), null, true);
-        }
-
         if (count($this->queue) >= $this->maxPendingEvents) {
             $this->dropped++;
             $this->warnings->warn('queue-full', 'Reflag telemetry queue is full; dropping newest event');
 
             return;
+        }
+
+        $this->seen[$hash] = $now;
+        if (count($this->seen) > $this->maxPendingEvents) {
+            $this->seen = array_slice($this->seen, (int) ($this->maxPendingEvents / 2), null, true);
         }
 
         $this->queue[] = [$event, $hash];
@@ -226,6 +226,12 @@ final class Telemetry
         try {
             $slot = $this->store->increment($this->prefix . 'events:seq');
             $cursor = (int) $this->store->get($this->prefix . 'events:cursor');
+            if ($slot <= $cursor) {
+                // The sequence counter was evicted and restarted; move the cursor back so the
+                // drainer reads the new slots instead of waiting for the counter to catch up.
+                $cursor = $slot - 1;
+                $this->store->put($this->prefix . 'events:cursor', $cursor);
+            }
             if ($slot - $cursor > $this->maxPendingBatches) {
                 $this->dropped += count($events);
                 $this->warnings->warn('buffer-full', 'Reflag telemetry buffer is full; dropping newest events. Is `reflag:flush` scheduled?');
@@ -298,6 +304,10 @@ final class Telemetry
             return true;
         } catch (FetchError $error) {
             $this->warnings->warn('bulk:' . ($error->status ?? 'network'), 'Failed to send Reflag telemetry: {error}', ['error' => $error->getMessage()]);
+
+            return false;
+        } catch (Throwable $error) {
+            $this->warnings->warn('bulk:error', 'Failed to send Reflag telemetry: {error}', ['error' => $error::class]);
 
             return false;
         }

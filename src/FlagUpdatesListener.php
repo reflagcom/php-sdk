@@ -98,7 +98,9 @@ final class FlagUpdatesListener
             }
         }
 
-        $this->client->drainTelemetry();
+        if ($this->drainTelemetry) {
+            $this->client->drainTelemetry();
+        }
     }
 
     /** Parses one SSE stream until it ends, stalls, or $stop returns true. Public for tests. */

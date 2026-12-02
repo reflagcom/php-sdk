@@ -117,7 +117,7 @@ final class Compat
      */
     public static function parseDate(?string $value): ?DateTimeImmutable
     {
-        if ($value === null || !preg_match('/^[0-9]{4}(?:-|$)/', $value)) {
+        if ($value === null || !preg_match('/^[0-9]{4}(?:-|$)/D', $value)) {
             return null;
         }
 
@@ -127,7 +127,7 @@ final class Compat
             $value .= '-01';
         }
 
-        $pattern = '/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?(Z|[+-]\d{2}:?\d{2})?$/i';
+        $pattern = '/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?(Z|[+-]\d{2}:?\d{2})?$/iD';
         if (!preg_match($pattern, $value, $m)) {
             return null;
         }

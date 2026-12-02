@@ -70,13 +70,28 @@ final class Definitions
         return $this->meta;
     }
 
-    /** The current collection, loading it (and fetching into a cold store) on first use. */
+    /**
+     * The current collection, loading it (and fetching into a cold store) on first use. Returns
+     * null, so reads fall back to defaults, when the shared store is unavailable.
+     */
     public function current(): ?Collection
     {
         if ($this->transport === null) {
             return null;
         }
 
+        try {
+            return $this->load();
+        } catch (Throwable $error) {
+            $this->warnings->warn('store', 'Reflag could not read flag definitions from the shared store: {error}', ['error' => $error::class]);
+            $this->status = ClientStatus::Degraded;
+
+            return null;
+        }
+    }
+
+    private function load(): ?Collection
+    {
         $meta = $this->loadMeta();
         if ($meta === null) {
             $this->coldStart();
@@ -91,11 +106,15 @@ final class Definitions
 
         $collection = $this->collectionFor($meta);
         if ($collection === null) {
-            // The snapshot was evicted from the store; start over.
-            $this->store->delete($this->prefix . 'meta');
-            $this->coldStart();
-            $meta = $this->loadMeta(true);
-            $collection = $meta !== null && $meta['id'] !== null ? $this->collectionFor($meta) : null;
+            $latest = $this->loadMeta(true);
+            // Unless a concurrent refresh replaced it, the snapshot was evicted; start over.
+            if ($latest === null || $latest['id'] === $meta['id']) {
+                $this->store->delete($this->prefix . 'meta');
+                $this->coldStart();
+                $latest = $this->loadMeta(true);
+            }
+
+            $collection = $latest !== null && $latest['id'] !== null ? $this->collectionFor($latest) : null;
         }
 
         $this->status = match (true) {
@@ -241,7 +260,7 @@ final class Definitions
                     return true;
                 }
 
-                return $this->accept($response['body'], $response['etag']);
+                return $this->accept($response['body'], $response['etag'], $waitForVersion);
             } catch (FetchError $error) {
                 if ($error->retryable && $attempt < $retries) {
                     ($this->sleep)($this->retryDelay($attempt++, $error));
@@ -259,7 +278,8 @@ final class Definitions
         }
     }
 
-    private function accept(stdClass $body, ?string $etag): bool
+    /** Stores a fetched collection. Returns whether it satisfies $waitForVersion, if given. */
+    private function accept(stdClass $body, ?string $etag, ?int $waitForVersion): bool
     {
         if (($body->protocolVersion ?? null) !== 2 || !Collection::isVersion($body->flagStateVersion ?? null)) {
             throw new InvalidArgumentException('Unsupported protocol version');
@@ -269,10 +289,13 @@ final class Definitions
         $collection = Collection::prepare($body, $version);
         $current = $this->loadMeta(true);
         if ($current !== null && $current['source'] === 'live' && $current['version'] !== null && $version < $current['version']) {
-            // An older response must never replace newer definitions.
+            // An older response (a lagging replica) must never replace newer definitions. The
+            // cached snapshot is at least as new, so treat it as revalidated rather than refetching.
             $this->warnings->warn('fetch:regression', 'Ignoring Reflag flag definitions older than the cached snapshot');
+            $current['fetchedAt'] = $current['attemptAt'] = $this->now();
+            $this->writeMeta($current);
 
-            return true;
+            return $waitForVersion === null || $current['version'] >= $waitForVersion;
         }
 
         if ($this->fallback !== null) {
@@ -287,7 +310,7 @@ final class Definitions
 
         $this->publish($collection, $etag, $this->now());
 
-        return true;
+        return $waitForVersion === null || $version >= $waitForVersion;
     }
 
     /** Publishes a collection as the shared snapshot and removes the one it replaces. */

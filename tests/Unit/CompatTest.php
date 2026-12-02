@@ -29,4 +29,11 @@ final class CompatTest extends TestCase
         $this->assertNan(Compat::parseNumber("\u{200B}5")); // zero-width space is not whitespace
         $this->assertNan(Compat::parseNumber("5\xFF"));
     }
+
+    public function testDatesRejectATrailingNewline(): void
+    {
+        $this->assertNotNull(Compat::parseDate('2024-01-01'));
+        $this->assertNull(Compat::parseDate("2024-01-01\n"));
+        $this->assertNull(Compat::parseDate("2024\n"));
+    }
 }
