@@ -172,6 +172,10 @@ The fake makes no network calls. Values can also come from a closure that receiv
 Reflag::fake(fn (ReflagContext $context) => ['beta' => $context->companyId() === 'acme']);
 ```
 
+## Example app
+
+[`examples/laravel-app`](examples/laravel-app) is a tiny Laravel app with flag endpoints, Blade directives, browser bootstrap and `Reflag::fake()` tests. It runs offline without a secret key. [`examples/basic.php`](examples/basic.php) shows plain PHP.
+
 ## Plain PHP
 
 ```php

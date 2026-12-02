@@ -1,0 +1,1 @@
+{"version":2,"defects":[],"times":{"Tests\\Feature\\ExampleTest::test_flags_endpoint_uses_the_query_context":0.017,"Tests\\Feature\\ExampleTest::test_page_switches_on_flags":0.001,"Tests\\Feature\\ExampleTest::test_multivariate_config":0.001,"Tests\\Feature\\ExampleTest::test_tracking":0.001}}
