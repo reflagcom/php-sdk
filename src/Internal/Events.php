@@ -32,21 +32,6 @@ final class Events
         return self::withActive($event + self::attributes($attributes), $active);
     }
 
-    /** @param array<string, mixed>|null $attributes */
-    public static function track(string $userId, string $event, ?string $companyId, ?array $attributes, ?bool $active): array
-    {
-        if (trim($event) === '' || !mb_check_encoding($event, 'UTF-8')) {
-            throw new InvalidArgumentException('Event names must be non-empty strings');
-        }
-
-        $item = ['type' => 'event', 'event' => $event, 'userId' => $userId];
-        if ($companyId !== null) {
-            $item['companyId'] = $companyId;
-        }
-
-        return self::withActive($item + self::attributes($attributes), $active);
-    }
-
     /**
      * A flag check. `evalResult` is the selected variant key, never the JSON payload, and is only
      * present for authored selections (not defaults, overrides or static fallbacks).

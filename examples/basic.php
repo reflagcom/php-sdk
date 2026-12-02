@@ -27,7 +27,5 @@ printf("new-dashboard: %s\n", $flags->getFlag('new-dashboard') ? 'on' : 'off');
 printf("example-theme: %s\n", $flags->getFlag('example-theme', 'light'));
 printf("all flags:     %s\n", json_encode($flags->getFlags()));
 
-$flags->track('example-run', ['source' => 'cli']);
-
 // Sends queued telemetry; also runs automatically when the client is destroyed.
 $reflag->terminate();

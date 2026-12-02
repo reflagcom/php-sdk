@@ -185,25 +185,22 @@ final class ClientTest extends TestCase
         $client = $this->client();
         $bound = $client->for(['user' => ['id' => 'u']], telemetry: false);
         $bound->getFlag('dash');
-        $bound->track('opened');
         $client->flush();
 
         $this->assertSame([], $this->reflag->requests('/bulk'));
     }
 
-    public function testExplicitTrackingIsSentAndBoundTrackUsesContext(): void
+    public function testExplicitAttributeUpdatesAreSent(): void
     {
         $this->reflag->flags([])->accepted();
         $client = $this->client();
         $client->updateUser('u1', ['plan' => 'pro'], active: false);
         $client->updateCompany(7, ['tier' => 'gold'], userId: 'u1');
-        $client->for(['user' => ['id' => 'u1'], 'company' => ['id' => 'c1']], telemetry: true)->track('opened', ['surface' => 'nav'], active: true);
         $client->flush();
 
         $events = $this->reflag->events();
         $this->assertContains(['type' => 'user', 'userId' => 'u1', 'attributes' => ['plan' => 'pro'], 'context' => ['active' => false]], $events);
         $this->assertContains(['type' => 'company', 'companyId' => '7', 'userId' => 'u1', 'attributes' => ['tier' => 'gold']], $events);
-        $this->assertContains(['type' => 'event', 'event' => 'opened', 'userId' => 'u1', 'companyId' => 'c1', 'attributes' => ['surface' => 'nav'], 'context' => ['active' => true]], $events);
     }
 
     public function testScopedOverridesWinAndAreRemoved(): void

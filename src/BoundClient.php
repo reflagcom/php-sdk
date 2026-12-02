@@ -36,28 +36,6 @@ final class BoundClient
         return $this->client->getFlagsForBootstrap($this->context, $this->telemetry, $this->active);
     }
 
-    /**
-     * Tracks an event for the bound user (and company). A no-op when telemetry is disabled for
-     * this binding.
-     *
-     * @param array<string, mixed>|null $attributes
-     */
-    public function track(string $event, ?array $attributes = null, ?bool $active = null): void
-    {
-        if (!$this->telemetry) {
-            return;
-        }
-
-        $userId = $this->context->userId();
-        if ($userId === null) {
-            $this->client->warn('bound-no-user', 'Cannot track an event for a bound context without a user ID');
-
-            return;
-        }
-
-        $this->client->track($userId, $event, $attributes, $this->context->companyId(), $active ?? $this->active);
-    }
-
     /** Returns a new binding with additional or replaced context. */
     public function with(array|ReflagContext $context): self
     {

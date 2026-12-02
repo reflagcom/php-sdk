@@ -19,7 +19,7 @@ return [
     // Defaults to {api_base_url}/sse/server.
     'push_url' => env('REFLAG_PUSH_URL'),
 
-    // No network I/O: reads return defaults and overrides, nothing is tracked.
+    // No network I/O: reads return defaults and overrides, no telemetry is sent.
     'offline' => env('REFLAG_OFFLINE', false),
 
     /*

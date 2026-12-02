@@ -111,11 +111,11 @@ final class LoopbackTest extends TestCase
     public function testTelemetryIsPostedOverRealHttp(): void
     {
         $client = $this->client(new InMemoryStore());
-        $client->track('u1', 'opened', ['n' => 1]);
+        $client->updateUser('u1', ['n' => 1]);
         $client->flush();
 
         $posted = json_decode(trim(file_get_contents(self::$state . '/bulk.log')), true);
-        $this->assertSame([['type' => 'event', 'event' => 'opened', 'userId' => 'u1', 'attributes' => ['n' => 1]]], $posted);
+        $this->assertSame([['type' => 'user', 'userId' => 'u1', 'attributes' => ['n' => 1]]], $posted);
     }
 
     public function testPushUpdatesRefreshTheStore(): void

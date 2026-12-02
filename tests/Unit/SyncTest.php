@@ -369,7 +369,7 @@ final class SyncTest extends TestCase
         $this->reflag->flags([Flags::boolean('dash')]);
         for ($i = 0; $i < 3; $i++) {
             $client = $this->request(['telemetryDriver' => TelemetryDriver::Cache, 'batchSize' => 2]);
-            $client->track('u' . $i, 'opened');
+            $client->updateUser('u' . $i);
             $client->terminate();
             if ($i === 0) {
                 // The first request drained opportunistically (no previous drain).
@@ -389,7 +389,7 @@ final class SyncTest extends TestCase
     {
         $this->reflag->flags([]);
         $client = $this->request(['telemetryDriver' => TelemetryDriver::Cache]);
-        $client->track('u1', 'opened');
+        $client->updateUser('u1');
         $this->reflag->bulk(503);
         $client->terminate();
         $this->assertCount(1, $this->reflag->requests('/bulk'), 'the opportunistic drain failed');
@@ -406,7 +406,7 @@ final class SyncTest extends TestCase
         $prefix = 'reflag:' . substr(Json::canonicalHash(['secret' => 'sec_test', 'endpoint' => 'https://front.reflag.com/', 'protocol' => 2]), 0, 16) . ':';
         // Simulate a writer that reserved slot 1 but never stored it, followed by slot 2.
         $this->store->increment($prefix . 'events:seq');
-        $this->store->put($prefix . 'events:slot:2', [['type' => 'event', 'event' => 'late', 'userId' => 'u']]);
+        $this->store->put($prefix . 'events:slot:2', [['type' => 'user', 'userId' => 'late']]);
         $this->store->put($prefix . 'events:seq', 2);
 
         $this->assertSame(0, $client->drainTelemetry(), 'waits for the reserved slot');
@@ -437,7 +437,7 @@ final class SyncTest extends TestCase
     {
         $this->reflag->flags([])->accepted();
         $client = $this->request();
-        $client->track('u1', 'opened');
+        $client->updateUser('u1');
         unset($client);
 
         $this->assertCount(1, $this->reflag->requests('/bulk'));
@@ -447,7 +447,7 @@ final class SyncTest extends TestCase
     {
         $client = $this->request(['offline' => true, 'fallbackProvider' => ReflagFallbackProviders::static(['dash' => true])]);
         $this->assertFalse($client->getFlag('dash'), 'offline mode does not load fallbacks');
-        $client->track('u', 'e');
+        $client->updateUser('u');
         $client->terminate();
         $this->assertSame([], $this->reflag->requests());
     }

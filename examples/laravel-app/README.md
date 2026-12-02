@@ -37,8 +37,6 @@ curl 'http://localhost:8000/flags/demo-flag'
 curl 'http://localhost:8000/flags/new-dashboard?user[id]=user-123&company[id]=acme&company[plan]=enterprise'
 curl 'http://localhost:8000/config/model?company[id]=acme'
 curl 'http://localhost:8000/bootstrap?user[id]=user-123&user[name]=Ada&company[id]=acme'
-curl -X POST -H 'Content-Type: application/json' -d '{"format":"csv"}' \
-  'http://localhost:8000/track/report-exported?user[id]=user-123'
 ```
 
 | Route | Shows |
@@ -47,7 +45,6 @@ curl -X POST -H 'Content-Type: application/json' -d '{"format":"csv"}' \
 | `/flags/{key}` | `Reflag::bind($context)->getFlag($key)` |
 | `/config/{key}` | `getFlag($key, null)`: any JSON value of a multivariate flag |
 | `/bootstrap` | `getFlagsForBootstrap($context)` for browser SDKs (client-visible flags only) |
-| `/track/{event}` | `track($event, $attributes)` |
 
 In offline mode, `/config/model` returns `null` and `/bootstrap` has no flags, because there are no definitions.
 
@@ -57,7 +54,7 @@ In offline mode, `/config/model` returns `null` and `/bootstrap` has no flags, b
 vendor/bin/phpunit
 ```
 
-`tests/Feature/ExampleTest.php` uses `Reflag::fake()` to set flag values and to assert on flag checks and tracked events. It makes no network calls.
+`tests/Feature/ExampleTest.php` uses `Reflag::fake()` to set flag values and to assert on flag checks. It makes no network calls.
 
 ## Files
 

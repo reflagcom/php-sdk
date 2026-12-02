@@ -17,7 +17,6 @@ use Reflag\ReflagClient;
  * @method static \Reflag\BoundClient bind(mixed $context, bool $telemetry = true, ?bool $active = null)
  * @method static void updateUser(string|int $userId, ?array $attributes = null, ?bool $active = null)
  * @method static void updateCompany(string|int $companyId, ?array $attributes = null, string|int|null $userId = null, ?bool $active = null)
- * @method static void track(string|int $userId, string $event, ?array $attributes = null, string|int|null $companyId = null, ?bool $active = null)
  * @method static void setFlagOverrides(array|Closure $overrides)
  * @method static void clearFlagOverrides()
  * @method static mixed withFlagOverrides(array|Closure $overrides, callable $callback)
@@ -33,7 +32,7 @@ use Reflag\ReflagClient;
 final class Reflag extends Facade
 {
     /**
-     * Replaces the client with an offline fake that records checks and tracking.
+     * Replaces the client with an offline fake that records flag checks and attribute updates.
      *
      * @param array<string, mixed>|Closure $flags Flag values, as for overrides.
      */

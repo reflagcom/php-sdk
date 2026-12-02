@@ -119,20 +119,17 @@ final class LaravelTest extends TestCase
         $this->assertSame('</script>', $payload['context']['user']['name']);
     }
 
-    public function testFakeRecordsChecksAndTracking(): void
+    public function testFakeRecordsChecksAndUpdates(): void
     {
         $fake = Reflag::fake(['dash' => true, 'model' => ['name' => 'big']]);
 
         $this->assertTrue(Reflag::getFlag('dash', false, ['user' => ['id' => 'u1']]));
         $this->assertSame(['name' => 'big'], Reflag::getFlag('model', null));
-        Reflag::track('u1', 'opened', ['surface' => 'nav']);
         Reflag::updateUser('u1');
 
         $fake->assertFlagChecked('dash', fn ($event) => $event['evalContext']['user']['id'] === 'u1');
         $fake->assertFlagChecked('model');
         $fake->assertFlagNotChecked('other');
-        $fake->assertTracked('opened', ['surface' => 'nav']);
-        $fake->assertNotTracked('closed');
         $fake->assertUserUpdated('u1');
         $this->assertSame([], $this->reflag->requests(), 'the fake makes no requests');
         $this->assertSame($fake, app(ReflagClient::class));
@@ -144,7 +141,7 @@ final class LaravelTest extends TestCase
         $this->assertFalse(Reflag::getFlag('beta'));
         $this->actingAs(new GenericUser(['id' => 5, 'remember_token' => null]));
         $this->assertTrue(Reflag::getFlag('beta'));
-        $fake->assertNothingTracked();
+        $fake->assertFlagChecked('beta', fn ($event) => ($event['evalContext']['user']['id'] ?? null) === '5');
     }
 
     public function testArrayCacheFallsBackToRequestTelemetry(): void
@@ -153,7 +150,7 @@ final class LaravelTest extends TestCase
         $store = new LaravelStore(cache()->store('array'));
         $this->assertFalse($store->isShared());
 
-        Reflag::track('u1', 'opened');
+        Reflag::updateUser('u1');
         $this->app->terminate();
         $this->assertCount(1, $this->reflag->requests('/bulk'));
     }
@@ -173,7 +170,7 @@ final class LaravelTest extends TestCase
         $this->assertNotNull($store->lock('l', 10));
 
         $this->reflag->flags([Flags::boolean('dash')]);
-        Reflag::track('u1', 'first');
+        Reflag::updateUser('u1', ['step' => 'first']);
         $this->app->terminate();
         $this->assertCount(1, $this->reflag->requests('/bulk'), 'first request drains (no previous drain)');
 
@@ -181,7 +178,7 @@ final class LaravelTest extends TestCase
         $this->app->forgetInstance(ReflagClient::class);
         Reflag::clearResolvedInstances();
         Definitions::clearMemo();
-        Reflag::track('u1', 'second');
+        Reflag::updateUser('u1', ['step' => 'second']);
         $this->assertTrue(Reflag::getFlag('dash'));
         $this->app->terminate();
         $this->assertCount(1, $this->reflag->requests('/bulk'));
@@ -189,7 +186,7 @@ final class LaravelTest extends TestCase
 
         Artisan::call('reflag:flush');
         $this->assertStringContainsString('Sent 2 Reflag telemetry events', Artisan::output());
-        $this->assertContains('second', array_column($this->reflag->events(), 'event'));
+        $this->assertContains(['step' => 'second'], array_column($this->reflag->events(), 'attributes'));
         $this->assertContains('dash', array_column($this->reflag->events(), 'key'));
     }
 
@@ -208,9 +205,9 @@ final class LaravelTest extends TestCase
     public function testQueueJobsFlushTelemetry(): void
     {
         $this->reflag->flags([]);
-        Reflag::track('u1', 'from-job');
+        Reflag::updateUser('from-job');
         event(new \Illuminate\Queue\Events\JobProcessed('sync', new \Illuminate\Queue\Jobs\SyncJob($this->app, '{}', 'sync', 'default')));
-        $this->assertSame('from-job', $this->reflag->events()[0]['event']);
+        $this->assertSame('from-job', $this->reflag->events()[0]['userId']);
     }
 
     public function testConfigIsPublishable(): void

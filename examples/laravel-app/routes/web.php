@@ -44,9 +44,3 @@ Route::get('/config/{key}', function (Request $request, string $key) use ($conte
 });
 
 Route::get('/bootstrap', fn (Request $request) => Reflag::getFlagsForBootstrap($context($request)));
-
-Route::post('/track/{event}', function (Request $request, string $event) use ($context) {
-    Reflag::bind($context($request))->track($event, $request->json()->all() ?: null);
-
-    return response()->noContent();
-});

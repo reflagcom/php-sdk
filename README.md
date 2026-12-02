@@ -53,7 +53,6 @@ $reflag = Reflag::for($user, $company);
 
 $reflag->getFlag('beta-search');
 $reflag->getFlag('model-config', null); // any JSON value
-$reflag->track('report-exported', ['format' => 'csv']);
 
 Reflag::getFlag('beta-search', context: [
     'user' => ['id' => 'user-123', 'email' => 'ada@example.com', 'role' => 'admin'],
@@ -137,14 +136,13 @@ It refreshes the cache as soon as flags change, reconnects automatically, and al
 
 ### Telemetry
 
-Flag checks, user and company attributes, and tracked events are queued during the request and sent after the response. With a Redis, Memcached, database or DynamoDB cache, the SDK buffers batches from many requests in the cache and sends them together. This happens through `reflag:flush`, `reflag:listen`, or opportunistically every 10 seconds. With other stores, or `REFLAG_TELEMETRY_DRIVER=request`, each request sends its own batch.
+Flag checks and user and company attributes are queued during the request and sent after the response. With a Redis, Memcached, database or DynamoDB cache, the SDK buffers batches from many requests in the cache and sends them together. This happens through `reflag:flush`, `reflag:listen`, or opportunistically every 10 seconds. With other stores, or `REFLAG_TELEMETRY_DRIVER=request`, each request sends its own batch.
 
 Identical events are deduplicated across requests for 60 seconds, so checking the same flag on every page view does not send the same event every time.
 
 ```php
 Reflag::updateUser($user->id, ['plan' => 'pro']);
 Reflag::updateCompany($company->id, ['seats' => 25], userId: $user->id);
-Reflag::track($user->id, 'checkout-started', ['cart' => 199], companyId: $company->id);
 ```
 
 Queue workers flush after every job; Octane flushes after every request.
@@ -161,8 +159,8 @@ public function test_dashboard(): void
     $this->actingAs($user)->get('/dashboard')->assertOk();
 
     $reflag->assertFlagChecked('new-dashboard');
-    $reflag->assertTracked('dashboard-opened', ['surface' => 'nav']);
-    $reflag->assertNothingTracked(); // or assertNotTracked('…'), assertUserUpdated($id)
+    $reflag->assertFlagNotChecked('old-dashboard');
+    $reflag->assertUserUpdated($user->id); // or assertCompanyUpdated($id)
 }
 ```
 
@@ -271,14 +269,13 @@ Leave telemetry on for normal traffic. Turn it off when you evaluate flags on so
 ```php
 $reflag = Reflag::for($customer, telemetry: false);
 $reflag->getFlag('new-dashboard'); // no check, no attribute sync
-$reflag->track('viewed');           // no-op
 ```
 
-Calling `updateUser`, `updateCompany` or `track` on the client itself always sends. Pass `active: false` to update attributes without changing **Last seen**.
+Calling `updateUser` or `updateCompany` on the client itself always sends. Pass `active: false` to update attributes without changing **Last seen**.
 
 ## Offline mode
 
-`REFLAG_OFFLINE=true` turns off all network I/O: reads return defaults and overrides, nothing is fetched or loaded from a fallback, and nothing is tracked.
+`REFLAG_OFFLINE=true` turns off all network I/O: reads return defaults and overrides, nothing is fetched or loaded from a fallback, and no telemetry is sent.
 
 ## Configuration
 

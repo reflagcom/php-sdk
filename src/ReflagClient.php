@@ -252,18 +252,6 @@ class ReflagClient
         ), true);
     }
 
-    /** @param array<string, mixed>|null $attributes */
-    public function track(string|int $userId, string $event, ?array $attributes = null, string|int|null $companyId = null, ?bool $active = null): void
-    {
-        $this->queue(Events::track(
-            ReflagContext::normalizeId($userId),
-            $event,
-            $companyId === null ? null : ReflagContext::normalizeId($companyId),
-            $attributes,
-            $active,
-        ), false);
-    }
-
     /**
      * Replaces the client-wide overrides: a map of flag keys to values, or a closure receiving
      * the ReflagContext and returning such a map. Overrides apply after evaluation, so they do

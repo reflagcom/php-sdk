@@ -33,13 +33,4 @@ class ExampleTest extends TestCase
 
         $this->get('/config/model')->assertExactJson(['key' => 'model', 'value' => ['name' => 'small', 'temperature' => 0.2]]);
     }
-
-    public function test_tracking(): void
-    {
-        $reflag = Reflag::fake();
-
-        $this->postJson('/track/report-exported?user[id]=user-123', ['format' => 'csv'])->assertNoContent();
-
-        $reflag->assertTracked('report-exported', ['format' => 'csv']);
-    }
 }

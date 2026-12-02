@@ -12,7 +12,7 @@ use Reflag\ReflagOptions;
 
 /**
  * An offline client for tests. Flags come from the given values (overrides); checks and
- * tracking are recorded instead of sent.
+ * attribute updates are recorded instead of sent.
  */
 class ReflagFake extends ReflagClient
 {
@@ -53,38 +53,6 @@ class ReflagFake extends ReflagClient
             array_filter($this->recorded('feature-flag-event'), static fn (array $event): bool => $event['key'] === $key),
             "The flag [{$key}] was checked.",
         );
-    }
-
-    /** @param array<string, mixed>|Closure(array): bool|null $attributes Expected attributes, or a callback receiving the event. */
-    public function assertTracked(string $event, array|Closure|null $attributes = null): void
-    {
-        Assert::assertNotEmpty(
-            array_filter($this->recorded('event'), static function (array $recorded) use ($event, $attributes): bool {
-                if ($recorded['event'] !== $event) {
-                    return false;
-                }
-
-                if ($attributes instanceof Closure) {
-                    return $attributes($recorded);
-                }
-
-                return $attributes === null || array_intersect_key($recorded['attributes'] ?? [], $attributes) == $attributes;
-            }),
-            "The event [{$event}] was not tracked.",
-        );
-    }
-
-    public function assertNotTracked(string $event): void
-    {
-        Assert::assertEmpty(
-            array_filter($this->recorded('event'), static fn (array $recorded): bool => $recorded['event'] === $event),
-            "The event [{$event}] was tracked.",
-        );
-    }
-
-    public function assertNothingTracked(): void
-    {
-        Assert::assertEmpty($this->recorded('event'), 'Events were tracked.');
     }
 
     public function assertUserUpdated(string|int $userId): void
