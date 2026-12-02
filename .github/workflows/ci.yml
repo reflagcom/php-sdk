@@ -60,6 +60,33 @@ jobs:
         env:
           REFLAG_OFFLINE: 'true'
 
+  redis:
+    name: Redis integration (${{ matrix.client }})
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [phpredis, predis]
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: ${{ matrix.client == 'phpredis' && 'redis' || ':redis' }}
+          coverage: none
+      - run: composer update --no-interaction --no-progress
+      - run: vendor/bin/phpunit --testsuite Integration --fail-on-skipped
+        env:
+          REFLAG_TEST_REDIS_HOST: 127.0.0.1
+          REFLAG_TEST_REDIS_CLIENT: ${{ matrix.client }}
+
   example-app:
     name: Laravel example app
     runs-on: ubuntu-latest

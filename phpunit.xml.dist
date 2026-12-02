@@ -13,6 +13,10 @@
         <testsuite name="Laravel">
             <directory>tests/Laravel</directory>
         </testsuite>
+        <!-- Needs a Redis server: REFLAG_TEST_REDIS_HOST (skipped when unset). -->
+        <testsuite name="Integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>
