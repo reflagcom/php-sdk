@@ -1,0 +1,13 @@
+{
+  "name": "reflag-php-browser-interop",
+  "private": true,
+  "type": "module",
+  "description": "Checks that PHP SDK bootstrap payloads load in @reflag/browser-sdk v2.",
+  "scripts": {
+    "check": "php generate.php payloads.json && node check.mjs payloads.json"
+  },
+  "dependencies": {
+    "@reflag/browser-sdk": "2.0.0",
+    "jsdom": "^26.0.0"
+  }
+}

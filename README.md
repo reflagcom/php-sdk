@@ -213,6 +213,8 @@ To push updates outside Laravel, run a small daemon:
 | `getFlag('x', ['a', 'b'])` | a list (JSON array), or the default |
 | `getFlag('x', null)` | any JSON value, including `null` |
 
+PHP arrays can't tell an empty JSON object from an empty list, so `getFlag` returns both `{}` and `[]` as `[]`. Bootstrap payloads and fallback snapshots keep `{}` intact.
+
 When a flag has no value or its value has a different type, you get the default and a warning is logged. Values are never coerced: `"false"` is not `false`, and `1` is not `true`. Falsy values such as `0`, `""` and `[]` are returned as they are.
 
 `getFlags()` returns every flag's value (`null` when a flag has none) and registers a check for each one.
