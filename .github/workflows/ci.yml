@@ -1,0 +1,61 @@
+name: PHP SDK CI
+
+on:
+  push:
+    branches-ignore: ['gh-readonly-queue/**']
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }} / Laravel ${{ matrix.laravel }}${{ matrix.lowest && ' (lowest)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '8.2', laravel: '11', testbench: '9' }
+          - { php: '8.2', laravel: '11', testbench: '9', lowest: true }
+          - { php: '8.2', laravel: '12', testbench: '10' }
+          - { php: '8.3', laravel: '13', testbench: '11' }
+          - { php: '8.4', laravel: '12', testbench: '10' }
+          - { php: '8.4', laravel: '13', testbench: '11' }
+          - { php: '8.5', laravel: '13', testbench: '11' }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: json, mbstring, pcntl, posix
+          coverage: none
+      # Every Laravel 11 release carries open security advisories; allow it only to test compatibility.
+      - if: matrix.laravel == '11'
+        run: composer config policy.advisories.block false
+      - run: composer require --dev --no-update "laravel/framework:^${{ matrix.laravel }}.0" "orchestra/testbench:^${{ matrix.testbench }}.0"
+      - run: composer update --no-interaction --no-progress -W ${{ matrix.lowest && '--prefer-lowest --prefer-stable' || '' }}
+      - run: vendor/bin/phpunit
+      - if: ${{ !matrix.lowest }}
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+  core-without-laravel:
+    name: Core without Laravel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.2'
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-dev --no-interaction --no-progress
+      - run: php examples/basic.php
+        env:
+          REFLAG_OFFLINE: 'true'

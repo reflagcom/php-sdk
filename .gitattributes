@@ -1,0 +1,8 @@
+* text=auto eol=lf
+/.github export-ignore
+/tests export-ignore
+/examples export-ignore
+/phpunit.xml.dist export-ignore
+/phpstan.neon.dist export-ignore
+/release-please-config.json export-ignore
+/.release-please-manifest.json export-ignore

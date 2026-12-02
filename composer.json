@@ -1,0 +1,72 @@
+{
+    "name": "reflag/sdk",
+    "description": "PHP and Laravel server SDK for Reflag feature flags",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "reflag",
+        "feature flags",
+        "feature toggles",
+        "laravel",
+        "multivariate"
+    ],
+    "homepage": "https://reflag.com",
+    "support": {
+        "docs": "https://docs.reflag.com",
+        "source": "https://github.com/reflagcom/php-sdk"
+    },
+    "require": {
+        "php": "^8.2",
+        "ext-json": "*",
+        "guzzlehttp/guzzle": "^7.8",
+        "psr/clock": "^1.0",
+        "psr/http-client": "^1.0",
+        "psr/http-message": "^1.1 || ^2.0",
+        "psr/log": "^2.0 || ^3.0",
+        "psr/simple-cache": "^2.0 || ^3.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0 || ^10.0 || ^11.0",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.0 || ^12.0"
+    },
+    "suggest": {
+        "illuminate/support": "Laravel integration (service provider, facade, Blade directives, commands)",
+        "ext-redis": "Redis fallback provider using phpredis",
+        "predis/predis": "Redis fallback provider using Predis",
+        "aws/aws-sdk-php": "S3 fallback provider",
+        "google/cloud-storage": "Google Cloud Storage fallback provider"
+    },
+    "autoload": {
+        "psr-4": {
+            "Reflag\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Reflag\\Tests\\": "tests/"
+        },
+        "files": [
+            "tests/Support.php"
+        ]
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Reflag\\Laravel\\ReflagServiceProvider"
+            ],
+            "aliases": {
+                "Reflag": "Reflag\\Laravel\\Facades\\Reflag"
+            }
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=1G"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
