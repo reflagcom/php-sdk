@@ -215,4 +215,35 @@ final class LaravelTest extends TestCase
         $this->assertArrayHasKey(ReflagServiceProvider::class, \Illuminate\Support\ServiceProvider::$publishes);
         $this->assertSame('sec_laravel', config('reflag.secret_key'));
     }
+
+    public function testFakeAssertionsThroughTheFacade(): void
+    {
+        Reflag::fake(['new-dashboard' => true]);
+        $this->actingAs(new GenericUser(['id' => 7, 'name' => 'Ada', 'email' => 'ada@example.com', 'remember_token' => null]));
+        \Illuminate\Support\Facades\Route::get('/dashboard', fn () => Reflag::getFlag('new-dashboard') ? 'new' : 'old');
+
+        $this->get('/dashboard')->assertOk()->assertSee('new');
+
+        Reflag::assertFlagChecked('new-dashboard');
+        Reflag::assertFlagNotChecked('old-dashboard');
+        Reflag::assertUserUpdated(7);
+    }
+
+    public function testRouteMiddlewareRequiresEveryFlag(): void
+    {
+        Reflag::fake(fn (ReflagContext $context) => ['beta' => $context->userId() === '7', 'search' => true, 'config' => ['on' => true]]);
+        $route = \Illuminate\Support\Facades\Route::class;
+        $route::get('/beta', fn () => 'beta')->middleware('reflag:beta');
+        $route::get('/both', fn () => 'both')->middleware(\Reflag\Laravel\Middleware\EnsureFlagsAreEnabled::using('beta', 'search'));
+        $route::get('/off', fn () => 'off')->middleware('reflag:beta,missing');
+        $route::get('/value', fn () => 'value')->middleware('reflag:config');
+
+        $this->get('/beta')->assertNotFound();
+        $this->actingAs(new GenericUser(['id' => 7, 'name' => 'Ada', 'email' => 'ada@example.com', 'remember_token' => null]));
+        $this->get('/beta')->assertOk()->assertSee('beta');
+        $this->get('/both')->assertOk();
+        $this->get('/off')->assertNotFound();
+        $this->get('/value')->assertNotFound(); // only boolean true enables a route
+        Reflag::assertFlagChecked('beta');
+    }
 }

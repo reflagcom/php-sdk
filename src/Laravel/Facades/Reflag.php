@@ -26,6 +26,11 @@ use Reflag\ReflagClient;
  * @method static int drainTelemetry()
  * @method static \Reflag\ClientStatus status()
  * @method static ?int flagStateVersion()
+ * @method static void assertFlagChecked(string $key, ?\Closure $callback = null) After {@see fake()}.
+ * @method static void assertFlagNotChecked(string $key) After {@see fake()}.
+ * @method static void assertUserUpdated(string|int $userId) After {@see fake()}.
+ * @method static void assertCompanyUpdated(string|int $companyId) After {@see fake()}.
+ * @method static list<array<string, mixed>> recorded(?string $type = null) After {@see fake()}.
  *
  * @see ReflagClient
  */

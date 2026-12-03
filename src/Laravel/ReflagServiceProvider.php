@@ -19,6 +19,7 @@ use Reflag\Internal\Overrides;
 use Reflag\Laravel\Commands\FlushCommand;
 use Reflag\Laravel\Commands\ListenCommand;
 use Reflag\Laravel\Commands\RefreshCommand;
+use Reflag\Laravel\Middleware\EnsureFlagsAreEnabled;
 use Reflag\ReflagClient;
 use Reflag\ReflagOptions;
 use Reflag\TelemetryDriver;
@@ -46,6 +47,9 @@ final class ReflagServiceProvider extends ServiceProvider
             $this->publishes([__DIR__ . '/../../config/reflag.php' => config_path('reflag.php')], 'reflag-config');
             $this->commands([RefreshCommand::class, FlushCommand::class, ListenCommand::class]);
         }
+
+        // Route::get(...)->middleware('reflag:new-dashboard')
+        $this->app['router']->aliasMiddleware('reflag', EnsureFlagsAreEnabled::class);
 
         $flush = function (): void {
             if ($this->app->resolved(ReflagClient::class)) {
