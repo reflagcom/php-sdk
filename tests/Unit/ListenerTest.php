@@ -51,6 +51,7 @@ final class ListenerTest extends TestCase
         $this->assertSame([2], $updates);
         $this->assertSame(2, $client->flagStateVersion());
         $this->assertSame([], array_values(array_filter($logger->messages(), static fn (string $m): bool => str_contains($m, 'stream failed'))));
+        $this->assertContains(['debug', 'Reflag flags updated to version {version}', ['version' => 2]], $logger->records);
     }
 
     /** Log levels follow the .NET SDK: only connect failures, bad responses and bad messages warn. */
@@ -92,6 +93,9 @@ final class ListenerTest extends TestCase
             ['warning', 'Failed to connect to Reflag flag updates: {error}: {message}'],
         ], array_map(static fn (array $r): array => [$r[0], $r[1]], $listener));
         $this->assertSame(['status' => 503, 'reason' => 'Service Unavailable'], $listener[5][2]);
+        // PSR-3: exceptions go in the 'exception' context key so Monolog, Sentry and Flare keep the trace.
+        $this->assertInstanceOf(\RuntimeException::class, $listener[4][2]['exception']);
+        $this->assertInstanceOf(\Throwable::class, $listener[6][2]['exception']);
         $this->assertStringNotContainsString('not json', json_encode($logger->records), 'payloads are never logged');
 
         // Like the .NET SDK's HandleReconnect: every successful (re)connection refetches flags, so

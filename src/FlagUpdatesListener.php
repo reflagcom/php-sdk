@@ -118,7 +118,7 @@ final class FlagUpdatesListener
         try {
             $response = $this->http->sendRequest(new Request('GET', $url, $headers));
         } catch (Throwable $error) {
-            $this->logger->warning('Failed to connect to Reflag flag updates: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
+            $this->logger->warning('Failed to connect to Reflag flag updates: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage(), 'exception' => $error]);
 
             return;
         }
@@ -202,7 +202,7 @@ final class FlagUpdatesListener
             }
         } catch (Throwable $error) {
             // Proxies and load balancers routinely end long-lived streams; like the .NET SDK, this is not a warning.
-            $this->logger->debug('Reflag flag updates stream failed; reconnecting: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage()]);
+            $this->logger->debug('Reflag flag updates stream failed; reconnecting: {error}: {message}', ['error' => $error::class, 'message' => $error->getMessage(), 'exception' => $error]);
         } finally {
             $body->close();
         }
@@ -242,6 +242,7 @@ final class FlagUpdatesListener
 
         if ($version !== null) {
             $this->client->refreshFlags($version);
+            $this->logger->debug('Reflag flags updated to version {version}', ['version' => $version]);
             $onEvent?->__invoke('updated', ['flagStateVersion' => $version]);
         }
     }
