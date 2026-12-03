@@ -6,6 +6,7 @@ namespace Reflag\Fallback;
 
 use InvalidArgumentException;
 use JsonException;
+use Reflag\Internal\Collection;
 use Reflag\Internal\Json;
 use RuntimeException;
 use stdClass;
@@ -45,6 +46,13 @@ final class SnapshotJson
     public static function encode(array $snapshot): string
     {
         return Json::encode($snapshot);
+    }
+
+    public static function version(?array $snapshot): int
+    {
+        $version = $snapshot['flagStateVersion'] ?? null;
+
+        return ($snapshot['schemaVersion'] ?? null) === 2 && Collection::isVersion($version) ? $version : -1;
     }
 
     /** @return array<string, mixed>|null */
