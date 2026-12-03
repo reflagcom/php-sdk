@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/reflagcom/php-sdk/compare/v0.1.0...v0.2.0) (2026-12-03)
+
+
+### Features
+
+* log flag updates from the listener; pass exceptions in PSR-3 context ([#5](https://github.com/reflagcom/php-sdk/issues/5)) ([c8e1723](https://github.com/reflagcom/php-sdk/commit/c8e1723329d5ca1dca61f9cf384496f99dde0589))
+
+
+### Miscellaneous Chores
+
+* stop pinning the release version ([#7](https://github.com/reflagcom/php-sdk/issues/7)) ([68320da](https://github.com/reflagcom/php-sdk/commit/68320da8f9fe077bb7ff94607c2d79db3aade182))
+
 ## [0.1.0](https://github.com/reflagcom/php-sdk/compare/v0.1.0...v0.1.0) (2026-12-03)
 
 
