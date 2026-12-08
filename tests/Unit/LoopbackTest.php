@@ -125,6 +125,7 @@ final class LoopbackTest extends TestCase
         $this->assertFalse($client->getFlag('dash'));
 
         $updates = [];
+        $client = $this->client($store, ['pushUrl' => 'http://127.0.0.1:' . self::$port . '/sse/server?channels=ignored']);
         (new FlagUpdatesListener($client, drainTelemetry: false))->run(
             static function () use (&$updates): bool {
                 return $updates !== [];

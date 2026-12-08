@@ -322,7 +322,7 @@ The `file` and `redis` providers use `flagStateVersion` to prevent older snapsho
 | --- | --- | --- | --- |
 | `secret_key` | `REFLAG_SECRET_KEY` | `secretKey` | required unless offline |
 | `api_base_url` | `REFLAG_API_BASE_URL` | `apiBaseUrl` | `https://front.reflag.com` |
-| `push_url` | `REFLAG_PUSH_URL` | `pushUrl` | `{api_base_url}/sse/server` |
+| `push_url` | `REFLAG_PUSH_URL` | `pushUrl` | `https://front.reflag.com/sse/server` |
 | `offline` | `REFLAG_OFFLINE` | `offline` | `false` |
 | `cache_store` | `REFLAG_CACHE_STORE` | `store` | default cache store |
 | `telemetry_driver` | `REFLAG_TELEMETRY_DRIVER` | `telemetryDriver` | `auto` |
