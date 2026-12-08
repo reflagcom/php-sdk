@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/reflagcom/php-sdk/compare/v0.2.0...v0.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* default the push URL to Reflag's and drop the channels parameter ([#8](https://github.com/reflagcom/php-sdk/issues/8)) ([0a3954f](https://github.com/reflagcom/php-sdk/commit/0a3954f6abac0e3b63cb5ccb6a16a67665808366))
+
 ## [0.2.0](https://github.com/reflagcom/php-sdk/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
