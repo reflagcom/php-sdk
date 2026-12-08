@@ -54,6 +54,22 @@ final class ListenerTest extends TestCase
         $this->assertContains(['debug', 'Reflag flags updated to version {version}', ['version' => 2]], $logger->records);
     }
 
+    /** Like Node and .NET: the push URL defaults to Reflag's, not apiBaseUrl, and drops `channels`. */
+    public function testPushUrl(): void
+    {
+        Definitions::clearMemo();
+        $reflag = new FakeReflag();
+        $reflag->flags([Flags::boolean('dash')]);
+        $client = new ReflagClient(new ReflagOptions(secretKey: 'sec_test', apiBaseUrl: 'https://eu.example.test', store: new InMemoryStore(), httpClient: $reflag->client));
+        $reflag->queues['/sse/server'][] = new Response(503, [], '');
+        (new FlagUpdatesListener($client, $reflag->client, drainTelemetry: false))->connectAndRead(static fn (): bool => true);
+        $this->assertSame(ReflagOptions::DEFAULT_PUSH_URL, (string) $reflag->requests('/sse/server')[0]->getUri());
+
+        $this->assertSame('https://push.test/sse/server', FlagUpdatesListener::pushUrl('https://push.test/sse/server?channels=a,b'));
+        $this->assertSame('https://push.test/sse/server?x=1&y=2', FlagUpdatesListener::pushUrl('https://push.test/sse/server?x=1&Channels=a&y=2'));
+        $this->assertSame('https://push.test/sse/server', FlagUpdatesListener::pushUrl('https://push.test/sse/server'));
+    }
+
     /** Log levels follow the .NET SDK: only connect failures, bad responses and bad messages warn. */
     public function testLogLevelsMatchTheDotnetSdk(): void
     {

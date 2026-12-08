@@ -16,7 +16,7 @@ return [
 
     'api_base_url' => env('REFLAG_API_BASE_URL'),
 
-    // Defaults to {api_base_url}/sse/server.
+    // Defaults to https://front.reflag.com/sse/server, whatever api_base_url is.
     'push_url' => env('REFLAG_PUSH_URL'),
 
     // No network I/O: reads return defaults and overrides, no telemetry is sent.

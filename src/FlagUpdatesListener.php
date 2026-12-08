@@ -107,7 +107,7 @@ final class FlagUpdatesListener
     public function connectAndRead(Closure $stop, ?Closure $onEvent = null): void
     {
         $options = $this->client->options();
-        $url = $options->pushUrl ?? $options->apiBaseUrl . 'sse/server';
+        $url = self::pushUrl($options->pushUrl ?? ReflagOptions::DEFAULT_PUSH_URL);
         $headers = [
             'Authorization' => 'Bearer ' . $options->secretKey,
             'reflag-sdk-version' => Version::SDK_HEADER,
@@ -245,6 +245,27 @@ final class FlagUpdatesListener
             $this->logger->debug('Reflag flags updated to version {version}', ['version' => $version]);
             $onEvent?->__invoke('updated', ['flagStateVersion' => $version]);
         }
+    }
+
+    /**
+     * Like the Node and .NET SDKs: the push URL doesn't follow apiBaseUrl, and the server picks
+     * the channels from the secret key, so a `channels` query parameter is dropped.
+     */
+    public static function pushUrl(string $url): string
+    {
+        $query = parse_url($url, PHP_URL_QUERY);
+        if (!is_string($query) || $query === '') {
+            return $url;
+        }
+
+        $kept = array_filter(
+            explode('&', $query),
+            static fn (string $pair): bool => strtolower(urldecode(explode('=', $pair, 2)[0])) !== 'channels',
+        );
+        $base = substr($url, 0, strpos($url, '?'));
+        $fragment = parse_url($url, PHP_URL_FRAGMENT);
+
+        return $base . ($kept === [] ? '' : '?' . implode('&', $kept)) . (is_string($fragment) ? '#' . $fragment : '');
     }
 
     /** Extracts the version from a `flags-updated` message, or null for anything else. */
