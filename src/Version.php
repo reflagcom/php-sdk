@@ -6,7 +6,7 @@ namespace Reflag;
 
 final class Version
 {
-    public const VERSION = '0.2.0'; // x-release-please-version
+    public const VERSION = '0.2.1'; // x-release-please-version
 
     public const SDK_HEADER = 'php-sdk/' . self::VERSION;
 }
