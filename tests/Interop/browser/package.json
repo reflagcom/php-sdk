@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "@reflag/browser-sdk": "2.0.0",
-    "jsdom": "^26.0.0"
+    "jsdom": "^31.3.0"
   }
 }
